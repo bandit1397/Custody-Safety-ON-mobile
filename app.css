@@ -123,7 +123,22 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 3px}
 details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webkit-details-marker{display:none}
 .duty .more{float:right;margin-left:8px;font-size:12px;font-weight:600;color:#1a56db;border:1px solid #9bb7f0;border-radius:999px;padding:0 8px;background:#fff}
 .duty .more::before{content:'📜 원문 보기 ▸'}details.duty[open] .more::before{content:'원문 닫기 ▴'}
-.duty .orig{margin-top:8px;background:#fff;border:1px solid #c9d8f5;border-radius:6px;padding:6px 10px;color:#1f2937}
-.duty .orig p{white-space:pre-line;margin:5px 0;line-height:1.55;font-size:14px}
-.duty .orig p.hit{background:#fff3c4;border-left:3px solid #e0a800;padding:3px 7px;font-weight:600}
-.duty .orig .src{font-size:11.5px;color:#6b7280;margin-top:4px}
+/* 질문·답변 카드 */
+.qa-q{font-weight:700;font-size:15.5px;margin-bottom:4px}
+.qa-lead{margin:4px 0 6px}
+.qa-g{margin:10px 0 2px;font-weight:700;color:#334155;font-size:14px;border-bottom:1px solid #e2e8f0;padding-bottom:2px}
+.qa-list{margin:4px 0;padding-left:18px;white-space:normal}
+.qa-list>li{margin:5px 0;line-height:1.5}
+.qa-list>li.qa-report,.qa-list>li.qa-log{list-style:none;margin-left:-18px;background:#e8f0fe;border-left:4px solid #1a56db;border-radius:6px;padding:5px 8px;color:#0b3d91}
+.qa-cite{font-size:12px;border:1px solid #9bb7f0;background:#fff;color:#1a56db;border-radius:999px;padding:0 8px;margin:1px 3px 1px 0;cursor:pointer;font-weight:600}
+.qa-cite.on{background:#1a56db;color:#fff}
+.qa-places{font-size:12.5px;color:#3a5680;margin-top:2px}.qa-places summary{cursor:pointer}.qa-places ul{margin:2px 0;padding-left:18px}
+.qa-note{margin-top:8px;font-size:13px;color:#7c5800;background:#fff8e1;border-radius:6px;padding:5px 8px;white-space:normal}
+.qa-foot{margin-top:8px;font-size:12px;color:#6b7280;white-space:normal}
+.qa-para{border:1px solid #e2e8f0;border-radius:8px;padding:6px 9px;margin:6px 0;background:#fff;white-space:normal}
+.qa-ptext{white-space:pre-line;font-size:14px;margin:3px 0;line-height:1.55}
+.orig{margin-top:6px;background:#fff;border:1px solid #c9d8f5;border-radius:6px;padding:6px 10px;color:#1f2937;max-height:60vh;overflow:auto;white-space:normal}
+.orig p{white-space:pre-line;margin:5px 0;line-height:1.55;font-size:14px}
+.orig p.hit{background:#fff3c4;border-left:3px solid #e0a800;padding:3px 7px;font-weight:600}
+.orig .src{font-size:11.5px;color:#6b7280;margin-top:4px}
+.faq{display:flex;flex-direction:column;gap:6px;margin-top:6px}.faq .btn{text-align:left;font-size:14px;padding:9px 12px}

@@ -82,6 +82,26 @@ function search(q, limit = 6){
     .filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => ({...x[1], basis: basisList(x[1].basis)}));
 }
 
+/* 질문·답변 — app/qa.py 의 match·para_search 와 같은 방식 (고치면 둘 다) */
+const qnorm = q => (q || '').replace(/\s+/g, '');
+function qaMatch(q){
+  if(!D.qa) return [];
+  const qn = qnorm(q), have = new Set(D.qa.synonyms.filter(g => g.some(w => qn.includes(w))).map(g => g[0]));
+  return D.qa.topics.map((t, i) => {
+    const ok = t.match.filter(alt => alt.every(w => have.has(w) || qn.includes(w))).map(alt => alt.reduce((s, w) => s + w.length, 0));
+    const best = ok.length ? Math.max(...ok) : 0;
+    return {t, i, s: best ? t.priority * 100 + best : 0};
+  }).filter(x => x.s).sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.t);
+}
+function paraSearch(q, limit = 3){
+  if(!D.qa) return [];
+  const qn = qnorm(q), words = new Set(terms(q));
+  D.qa.synonyms.forEach(g => { if(g.some(w => qn.includes(w))) g.forEach(w => words.add(w)); });
+  return D.qa.paras.map(p => [[...words].reduce((s, w) => s + (p.text.includes(w) ? w.length : 0), 0), p])
+    .filter(x => x[0] >= 4).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => x[1])
+    .map(p => ({label: p.label, text: p.text, original: {paras: D.qa.paras.filter(x => x.no === p.no).map(x => x.text), hits: [p.i], source: D.qa.source}}));
+}
+
 /* ══════════════ 화면 — 한 화면에 한 단계, ◀ 전단계 · 🏠 홈 ══════════════
    화면 상태(NAV)를 브라우저 기록(history)에 쌓습니다.
    → ◀ 버튼·휴대폰 뒤로가기 = 바로 전 단계, 매뉴얼을 보고 돌아와도 하던 단계 그대로. */
@@ -99,6 +119,58 @@ function basisLine(parent, basis){
   basis.forEach(x => { const s = el('span', '', `${x.title} ${x.article}` + (x.status !== '검증됨' ? ` (${x.status})` : '')); s.title = x.summary; b.appendChild(s); });
   parent.appendChild(b);
 }
+/* ── 질문·답변 카드 (PC guide.html 과 휴대폰 app.js 공통 — 고치면 둘 다) ── */
+function origView(c){
+  const w = el('div', 'orig');
+  if(c.original){
+    c.original.paras.forEach((p, i) => w.appendChild(el('p', c.original.hits.includes(i) ? 'hit' : '', p)));
+    w.appendChild(el('div', 'src', '원문 출처: ' + c.original.source));
+    setTimeout(() => { const h = w.querySelector('.hit'); if(h){ h.scrollIntoView({block: 'center', behavior: 'smooth'}); } }, 60);
+  } else {
+    w.appendChild(el('p', '', `${c.law} ${c.label} — ${c.summary}`));
+    w.appendChild(el('div', 'src', c.verified ? '등록된 근거 요지' : '등록된 근거 요지 (검증 전 · 원문 미등록)'));
+  }
+  return w;
+}
+function citeChips(li, cites){
+  const box = el('div', 'qa-orig');
+  (cites || []).forEach(c => {
+    const chip = el('button', 'qa-cite', (c.law === '피의자 유치 및 호송 규칙' ? '📜 ' : '📜 ' + c.law + ' ') + c.label); chip.type = 'button';
+    chip.onclick = () => { const on = !chip.classList.contains('on');
+      li.querySelectorAll('.qa-cite').forEach(x => x.classList.remove('on')); box.innerHTML = '';
+      if(on){ chip.classList.add('on'); box.appendChild(origView(c)); } };
+    li.appendChild(chip);
+  });
+  return box;
+}
+function qaCard(m, t){
+  m.classList.add('qa');
+  m.appendChild(el('div', 'qa-q', '💬 ' + t.q));
+  if(t.lead){ m.appendChild(el('div', 'qa-lead', t.lead)); }
+  t.groups.forEach(g => {
+    if(g.title){ m.appendChild(el('div', 'qa-g', g.title)); }
+    const ul = el('ul', 'qa-list');
+    g.items.forEach(it => {
+      const li = el('li', it.kind ? 'qa-' + it.kind : '');
+      if(it.kind){ li.appendChild(el('span', 'qa-ic', it.kind === 'report' ? '📘 ' : '📝 ')); }
+      if(it.tag){ li.appendChild(el('b', '', it.tag + ' — ')); }
+      li.appendChild(document.createTextNode(it.text + ' '));
+      const box = citeChips(li, it.cites);
+      if(it.places && it.places.length){ const d = el('details', 'qa-places'); d.appendChild(el('summary', '', `적용 단계 ${it.places.length}곳`));
+        const pl = el('ul'); it.places.forEach(p => pl.appendChild(el('li', '', p))); d.appendChild(pl); li.appendChild(d); }
+      li.appendChild(box); ul.appendChild(li);
+    });
+    m.appendChild(ul);
+  });
+  if(t.note){ m.appendChild(el('div', 'qa-note', '※ ' + t.note)); }
+  m.appendChild(el('div', 'qa-foot', '등록된 근거만 인용한 답입니다. 📜 조항을 누르면 원문이 펼쳐집니다. 법적 판단은 책임자 확인을 거치세요.'));
+}
+function paraCard(m, p){
+  const d = el('div', 'qa-para'); d.appendChild(el('b', '', '📜 ' + p.label)); d.appendChild(el('div', 'qa-ptext', p.text));
+  const box = citeChips(d, [{label: '조문 전체 보기', law: '피의자 유치 및 호송 규칙', original: p.original}]);
+  d.appendChild(box); m.appendChild(d);
+}
+
 function dutyBoxes(parent, duties){
   (duties || []).forEach(d => {
     const o = d.original, box = el(o ? 'details' : 'div', 'duty'), head = el(o ? 'summary' : 'div', 'duty-h');
@@ -118,7 +190,7 @@ function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appen
 const HOME = {tab: 'home', run: null, depth: 0};
 let NAV;
 function go(patch){
-  NAV = {...NAV, prefill: '', q: '', ...patch, depth: NAV.depth + 1};
+  NAV = {...NAV, prefill: '', q: '', topic: '', ...patch, depth: NAV.depth + 1};
   history.pushState(NAV, ''); render();
 }
 function back(){ if(NAV.depth > 0) history.back(); }
@@ -176,6 +248,12 @@ function renderHome(){
     });
     view.appendChild(grid);
   });
+  faqList('자주 묻는 질문 — 조문과 함께 답합니다');
+}
+function faqList(title){
+  const faq = D.qa ? D.qa.topics.filter(t => t.featured) : []; if(!faq.length) return;
+  view.appendChild(el('h3', 'glabel', title));
+  const w = el('div', 'faq'); faq.forEach(t => w.appendChild(btn('💬 ' + t.q, '', () => go({tab: 'search', q: t.q, topic: t.id})))); view.appendChild(w);
 }
 
 /* ── 절차 진행 ── */
@@ -277,7 +355,19 @@ function renderFinish(r, run){
 function renderSearch(){
   const q = NAV.q || ''; head('검색', q);
   view.appendChild(searchBox(q));
-  const routes = route(q), hits = search(q);
+  const routes = route(q);
+  const found = NAV.topic ? D.qa.topics.filter(t => t.id === NAV.topic) : qaMatch(q);
+  if(found.length){
+    const t = found[0], c = el('div', 'card'); qaCard(c, t); view.appendChild(c);
+    const procs = t.procs.map(p => p.key); routes.forEach(k => { if(!procs.includes(k)) procs.push(k); });
+    if(procs.length){ view.appendChild(el('h3', 'glabel', '절차 바로가기'));
+      const list = el('div', 'choices'); procs.slice(0, 4).forEach(k => list.appendChild(btn(`${PROCS[k].icon || ''} ${PROCS[k].title}`, '', () => startRun(k, {})))); view.appendChild(list); }
+    const rel = found.slice(1, 4);
+    if(rel.length){ view.appendChild(el('h3', 'glabel', '함께 볼 질문'));
+      const w = el('div', 'faq'); rel.forEach(r => w.appendChild(btn('💬 ' + r.q, '', () => go({tab: 'search', q: r.q, topic: r.id})))); view.appendChild(w); }
+    return;
+  }
+  const hits = search(q), paras = paraSearch(q);
   if(routes.length){ view.appendChild(el('h3', 'glabel', '이 업무의 절차를 안내할까요?'));
     const list = el('div', 'choices'); routes.slice(0, 3).forEach((k, i) => list.appendChild(btn(`${PROCS[k].icon || ''} ${PROCS[k].title}`, i ? '' : 'primary', () => startRun(k, {}))));
     view.appendChild(list); }
@@ -285,7 +375,10 @@ function renderSearch(){
     hits.forEach(h => { const d = el('div', 'card'); d.appendChild(el('div', 'grp', h.source)); d.appendChild(el('div', '', h.text));
       if(h.docs.length) d.appendChild(el('div', 'how', '📄 ' + h.docs.join(' / '))); if(h.how) d.appendChild(el('div', 'how', '💡 ' + h.how));
       basisLine(d, h.basis); view.appendChild(d); }); }
-  if(!routes.length && !hits.length){ const c = el('div', 'card pre'); c.textContent = '등록된 절차에서 찾지 못했습니다 (근거 미등록).\n추측해서 답하지 않습니다. 관서 매뉴얼·책임자에게 확인하세요.'; view.appendChild(c); }
+  if(paras.length){ view.appendChild(el('h3', 'glabel', '관련 조문 원문 (피의자 유치 및 호송 규칙)'));
+    const c = el('div', 'card'); paras.forEach(p => paraCard(c, p)); view.appendChild(c); }
+  if(!routes.length && !hits.length && !paras.length){ const c = el('div', 'card pre'); c.textContent = '질문에 맞는 근거를 찾지 못했습니다 (근거 미등록).\n추측해서 답하지 않습니다. 관서 매뉴얼·책임자에게 확인하세요.'; view.appendChild(c);
+    faqList('이런 질문은 어떠세요?'); }
 }
 
 /* ══════════════ 출감 일정 (이 휴대폰에만 저장) ══════════════ */
