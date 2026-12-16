@@ -22,7 +22,7 @@ function stepIds(st){ const out = []; ['basis', 'report', 'log'].forEach(f => (s
 function dutyList(st){
   const out = [];
   Object.keys(DUTY).forEach(kind => (st[kind] || []).forEach(id => { const b = D.basis[id];
-    out.push({kind, label: b[kind + '_to'] || DUTY[kind], clause: b.short || b.article, law: b.title, summary: b.summary}); }));
+    out.push({kind, label: b[kind + '_to'] || DUTY[kind], clause: b.short || b.article, law: b.title, summary: b.summary, original: b.original || null}); }));
   return out;
 }
 function basisList(ids){
@@ -100,10 +100,18 @@ function basisLine(parent, basis){
   parent.appendChild(b);
 }
 function dutyBoxes(parent, duties){
-  (duties || []).forEach(d => { const b = el('div', 'duty');
-    b.appendChild(el('b', '', `${d.kind === 'report' ? '📘' : '📝'} ${d.label}`));
-    b.appendChild(el('span', 'dl', ` · ${d.law} ${d.clause}`));
-    b.appendChild(el('small', '', d.summary)); parent.appendChild(b); });
+  (duties || []).forEach(d => {
+    const o = d.original, box = el(o ? 'details' : 'div', 'duty'), head = el(o ? 'summary' : 'div', 'duty-h');
+    head.appendChild(el('b', '', `${d.kind === 'report' ? '📘' : '📝'} ${d.label}`));
+    head.appendChild(el('span', 'dl', ` · ${d.law} ${d.clause}`));
+    if(o){ head.appendChild(el('span', 'more', '')); }
+    head.appendChild(el('small', '', d.summary)); box.appendChild(head);
+    if(o){ const w = el('div', 'orig');
+      o.paras.forEach((p, i) => w.appendChild(el('p', o.hits.includes(i) ? 'hit' : '', p)));
+      w.appendChild(el('div', 'src', '원문 출처: ' + o.source)); box.appendChild(w);
+      box.addEventListener('toggle', () => { const h = box.open && w.querySelector('.hit'); if(h){ h.scrollIntoView({block: 'center', behavior: 'smooth'}); } }); }
+    parent.appendChild(box);
+  });
 }
 function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appendChild(el('li', '', '📄 ' + x))); return ul; }
 
