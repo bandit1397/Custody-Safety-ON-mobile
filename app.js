@@ -74,134 +74,196 @@ function search(q, limit = 6){
     .filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => ({...x[1], basis: basisList(x[1].basis)}));
 }
 
-/* ══════════════ 화면 도우미 ══════════════ */
-const log = $('#log');
+/* ══════════════ 화면 — 한 화면에 한 단계, ◀ 전단계 · 🏠 홈 ══════════════
+   화면 상태(NAV)를 브라우저 기록(history)에 쌓습니다.
+   → ◀ 버튼·휴대폰 뒤로가기 = 바로 전 단계, 매뉴얼을 보고 돌아와도 하던 단계 그대로. */
+const view = $('#view'), bar = $('#actionbar');
 function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
-function scroll(){ const m = $('main'); m.scrollTop = m.scrollHeight; }
-function bot(text, cls){ const m = el('div', 'msg bot' + (cls ? ' ' + cls : ''), text); log.appendChild(m); scroll(); return m; }
-function user(text){ log.appendChild(el('div', 'msg user', text)); scroll(); }
-function lock(box){ box.querySelectorAll('button,input').forEach(x => x.disabled = true); }
-function opts(list){ const box = el('div', 'opts'); list.forEach(o => { const b = el('button', o.cls || '', o.label); b.type = 'button';
-  b.onclick = () => { lock(box); o.fn(); }; box.appendChild(b); }); log.appendChild(box); scroll(); return box; }
+function btn(label, cls, fn){ const b = el('button', 'btn ' + (cls || ''), label); b.type = 'button'; b.onclick = fn; return b; }
+const pad = n => String(n).padStart(2, '0');
+const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const clone = o => JSON.parse(JSON.stringify(o));
+function toast(msg, red){ const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (red ? ' red' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 3500); }
 function basisLine(parent, basis){
   const b = el('div', 'bas');
   if(!basis.length){ b.appendChild(el('span', '', '근거 미등록 — 관서 매뉴얼 확인')); parent.appendChild(b); return; }
-  b.appendChild(document.createTextNode('근거: '));
+  b.appendChild(document.createTextNode('근거 '));
   basis.forEach(x => { const s = el('span', '', `${x.title} ${x.article}` + (x.status !== '검증됨' ? ` (${x.status})` : '')); s.title = x.summary; b.appendChild(s); });
   parent.appendChild(b);
 }
-const pad = n => String(n).padStart(2, '0');
-const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appendChild(el('li', '', '📄 ' + x))); return ul; }
 
-/* ══════════════ 절차 안내 챗봇 ══════════════ */
-let S = null; const STACK = [];
-function setProgress(){
-  const prog = $('#prog');
-  if(!S || !S.steps){ prog.hidden = true; $('#sub').textContent = ''; return; }
-  prog.hidden = false; prog.firstElementChild.style.width = (100 * S.i / S.steps.length) + '%';
-  $('#sub').textContent = `${Math.min(S.i, S.steps.length)} / ${S.steps.length} 단계`;
+const HOME = {tab: 'home', run: null, depth: 0};
+let NAV;
+function go(patch){
+  NAV = {...NAV, prefill: '', q: '', ...patch, depth: NAV.depth + 1};
+  history.pushState(NAV, ''); render();
 }
-function welcome(){
-  S = null; STACK.length = 0; setProgress(); $('#title').textContent = '유치안심ON';
-  bot('어떤 업무를 처리하시나요?\n고르거나 아래에 질문을 입력하세요.\n필요 서류 → 확인 사항 → 처리 순서로 한 단계씩 안내합니다.');
-  D.menu.forEach(g => { log.appendChild(el('div', 'glabel', g.group));
-    opts(g.items.map(k => ({label: `${PROCS[k].icon || ''} ${PROCS[k].title}`, cls: URGENT.has(k) ? 'warn' : '', fn: () => { log.querySelectorAll('.opts').forEach(lock); start(k, {}); }}))); });
+function back(){ if(NAV.depth > 0) history.back(); }
+window.addEventListener('popstate', e => { NAV = (e.state && e.state.tab) ? e.state : HOME; render(); });
+$('#back').onclick = back;
+$('#home').onclick = () => { if(NAV.tab !== 'home') go({tab: 'home'}); };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if(NAV.tab !== b.dataset.tab) go({tab: b.dataset.tab}); });
+$('#alertBar').onclick = e => { e.preventDefault(); if(NAV.tab !== 'sched') go({tab: 'sched'}); };
+
+function startRun(p, answers, child){
+  go({tab: 'chat', run: {p, answers: {...answers}, picked: [], results: [], i: -1, parent: child ? NAV.run : null}});
 }
-function start(p, answers, fromGoto){
-  if(S && fromGoto && S.steps && S.i < S.steps.length) STACK.push(S); else if(!fromGoto) STACK.length = 0;
-  user(`${PROCS[p].icon || ''} ${PROCS[p].title}`);
-  S = {p, answers: {...answers}, picked: [], results: [], i: 0, steps: null, title: PROCS[p].title};
-  next();
+function head(title, sub){ $('#title').textContent = title; $('#sub').textContent = sub || ''; }
+function setProgress(frac){ const p = $('#prog'); p.hidden = frac == null; if(frac != null) p.firstElementChild.style.width = (100 * frac) + '%'; }
+
+function render(){
+  $('#back').style.visibility = NAV.depth > 0 ? 'visible' : 'hidden';
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === NAV.tab || (b.dataset.tab === 'home' && ['chat', 'search'].includes(NAV.tab))));
+  view.innerHTML = ''; bar.innerHTML = ''; bar.hidden = true; setProgress(null);
+  ({home: renderHome, chat: renderRun, search: renderSearch, sched: renderSched, info: renderInfo}[NAV.tab] || renderHome)();
+  document.body.classList.toggle('hasbar', !bar.hidden);
+  $('main').scrollTop = 0;
 }
-function next(){
-  const r = flow(S.p, S.answers); S.title = r.title; $('#title').textContent = r.title;
-  if(r.question){ bot(r.question.text);
-    opts(r.question.options.map(o => ({label: o.label, fn: () => { user(o.label); S.answers[r.question.id] = o.value; S.picked.push(o.label); next(); }})));
-    return; }
-  if(r.stop){ const m = bot('⛔ ' + r.stop, 'alert-red'); basisLine(m, r.basis); opts([{label: '처음으로', fn: welcome}]); return; }
-  r.intro.forEach(t => bot('ℹ️ ' + t));
-  S.steps = r.steps; S.i = 0;
-  const docs = [...new Set(S.steps.flatMap(s => s.docs))];
-  const m = bot(`모두 ${S.steps.length}단계입니다.` + (docs.length ? ' 먼저 필요한 서류입니다.' : ''));
-  if(docs.length){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appendChild(el('li', '', '📄 ' + x))); m.appendChild(ul); }
-  showStep();
+
+/* ── 홈 ── */
+function searchBox(value){
+  const f = el('form', 'search'); const i = el('input'); i.placeholder = '질문 예: 석방 전에 꼭 확인할 것'; i.value = value || ''; i.enterKeyHint = 'search';
+  f.appendChild(i); f.appendChild(el('button', '', '🔍'));
+  f.onsubmit = e => { e.preventDefault(); const q = i.value.trim(); if(q) go({tab: 'search', q}); };
+  return f;
 }
-function showStep(){
-  setProgress();
-  if(S.i >= S.steps.length) return finish();
-  const s = S.steps[S.i]; const m = bot('');
-  if(s.group) m.appendChild(el('div', 'grp', s.group));
-  const head = el('div'); head.appendChild(el('span', 'num', `${S.i + 1}/${S.steps.length}`));
-  head.appendChild(el('span', 'lv-' + s.level, s.level === 'required' ? '필수 ' : '권고 ')); head.appendChild(document.createTextNode(s.text)); m.appendChild(head);
-  if(s.docs.length){ const ul = el('ul', 'docs'); s.docs.forEach(x => ul.appendChild(el('li', '', '📄 ' + x))); m.appendChild(ul); }
-  if(s.how) m.appendChild(el('div', 'how', '💡 ' + s.how));
-  if(s.links.length || s.schedule){
-    const acts = el('div', 'acts');
-    s.links.forEach(l => { const a = el('a', 'em', '🚑 ' + l.label); a.href = l.url; acts.appendChild(a); });
-    if(s.schedule){ const a = el('a', 'sc', '⏰ 출감 일정 등록 — ' + s.schedule.label); a.href = '#sched'; a.onclick = () => { PREFILL = s.schedule.reason; }; acts.appendChild(a); }
-    m.appendChild(acts);
+function renderHome(){
+  head('유치안심ON', '업무 절차 안내');
+  view.appendChild(searchBox());
+  const run = NAV.run;
+  if(run){
+    const r = flow(run.p, run.answers); const c = el('div', 'resume');
+    const n = r.steps ? r.steps.length : 0;
+    c.appendChild(el('div', 'small', '진행 중'));
+    c.appendChild(el('b', '', `${PROCS[run.p].icon || ''} ${r.title}` + (n && run.i >= 0 ? ` · ${Math.min(run.i + 1, n)}/${n}단계` : '')));
+    const row = el('div', 'row2');
+    row.appendChild(btn('▶ 이어하기', 'primary', () => go({tab: 'chat'})));
+    row.appendChild(btn('끝내기', '', () => go({tab: 'home', run: null})));
+    c.appendChild(row); view.appendChild(c);
   }
-  basisLine(m, s.basis);
-  const list = [
-    {label: '✅ 확인', cls: 'primary', fn: () => { user('확인'); S.results.push({text: s.text, state: 'done'}); S.i++; showStep(); }},
-    {label: '⏭ 예외 (사유)', cls: 'warn', fn: () => askReason(s)},
-  ];
-  if(s.goto) list.push({label: `↪ ${s.goto.label}`, cls: 'go', fn: () => { log.appendChild(el('hr')); start(s.goto.p, s.goto.a, true); }});
-  opts(list);
+  D.menu.forEach(g => {
+    view.appendChild(el('h3', 'glabel', g.group));
+    const grid = el('div', 'grid');
+    g.items.forEach(k => {
+      const t = el('button', 'tile' + (URGENT.has(k) ? ' urgent' : '')); t.type = 'button';
+      t.appendChild(el('span', 'ic', PROCS[k].icon || '📋'));
+      t.appendChild(el('span', 'tt', PROCS[k].title.replace(/ ?(절차|시 조치 절차)$/, '')));
+      t.onclick = () => startRun(k, {});
+      grid.appendChild(t);
+    });
+    view.appendChild(grid);
+  });
 }
-function askReason(s){
-  const box = el('div', 'opts'); const inp = el('input'); inp.placeholder = s.level === 'required' ? '필수 단계 — 못 한 이유' : '하지 않은 이유';
-  const ok = el('button', 'warn', '저장'); ok.type = 'button';
-  const save = () => { const v = inp.value.trim(); if(!v){ inp.focus(); return; } lock(box); user('예외: ' + v);
-    S.results.push({text: s.text, state: 'skip', note: v});
-    if(s.level === 'required') bot('⚠️ 필수 단계를 예외로 넘겼습니다. 책임자에게 보고하고 사유를 기록하세요.', 'alert-red');
-    S.i++; showStep(); };
-  ok.onclick = save; inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); save(); } };
-  box.appendChild(inp); box.appendChild(ok); log.appendChild(box); scroll(); inp.focus();
+
+/* ── 절차 진행 ── */
+function renderRun(){
+  const run = NAV.run; if(!run){ NAV = {...NAV, tab: 'home'}; return renderHome(); }
+  const r = flow(run.p, run.answers);
+  if(run.parent) view.appendChild(el('div', 'crumb', `↪ ${flow(run.parent.p, run.parent.answers).title} 진행 중에 들어옴`));
+  if(r.question){
+    head(r.title, '구분 선택');
+    const c = el('div', 'card');
+    if(run.picked.length){ const ch = el('div', 'chips'); run.picked.forEach(x => ch.appendChild(el('span', '', x))); c.appendChild(ch); }
+    c.appendChild(el('h2', 'q', r.question.text)); view.appendChild(c);
+    const list = el('div', 'choices');
+    r.question.options.forEach(o => list.appendChild(btn(o.label, '', () => {
+      const nr = clone(run); nr.answers[r.question.id] = o.value; nr.picked.push(o.label); go({run: nr}); })));
+    view.appendChild(list); return;
+  }
+  if(r.stop){
+    head(r.title);
+    const c = el('div', 'card red'); c.appendChild(el('div', 'big', '⛔ ' + r.stop)); basisLine(c, r.basis || []); view.appendChild(c);
+    bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back)); bar.appendChild(btn('🏠 처음으로', 'primary', () => go({tab: 'home', run: null})));
+    return;
+  }
+  const steps = r.steps, n = steps.length;
+  if(run.i < 0){                                   // 시작 전: 개요·필요 서류
+    head(r.title, `모두 ${n}단계`);
+    const c = el('div', 'card');
+    if(run.picked.length){ const ch = el('div', 'chips'); run.picked.forEach(x => ch.appendChild(el('span', '', x))); c.appendChild(ch); }
+    r.intro.forEach(t => c.appendChild(el('div', 'intro', 'ℹ️ ' + t)));
+    const docs = [...new Set(steps.flatMap(s => s.docs))];
+    c.appendChild(el('h2', '', docs.length ? `먼저 필요한 서류 ${docs.length}가지` : `모두 ${n}단계를 차례로 확인합니다`));
+    if(docs.length) c.appendChild(docsList(docs));
+    view.appendChild(c);
+    const ol = el('ol', 'outline'); steps.forEach(s => ol.appendChild(el('li', s.level, s.text)));
+    const det = el('details', 'card'); det.appendChild(el('summary', '', `전체 단계 미리 보기 (${n})`)); det.appendChild(ol); view.appendChild(det);
+    bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
+    bar.appendChild(btn('▶ 시작', 'primary wide', () => { const nr = clone(run); nr.i = 0; go({run: nr}); }));
+    return;
+  }
+  if(run.i >= n) return renderFinish(r, run);
+  const s = steps[run.i];
+  head(r.title, `${run.i + 1} / ${n} 단계`); setProgress((run.i + 1) / n);
+  const c = el('div', 'card step');
+  if(s.group) c.appendChild(el('div', 'grp', s.group));
+  c.appendChild(el('div', 'lv-' + s.level, s.level === 'required' ? '● 필수' : '○ 권고'));
+  c.appendChild(el('h2', 'stext', s.text));
+  if(s.docs.length) c.appendChild(docsList(s.docs));
+  if(s.how) c.appendChild(el('div', 'how', '💡 ' + s.how));
+  if(s.links.length || s.schedule || s.goto){
+    const acts = el('div', 'acts');
+    s.links.forEach(l => { const a = el('a', 'act em', '🚑 ' + l.label); a.href = l.url; acts.appendChild(a); });
+    if(s.schedule) acts.appendChild(btn('⏰ 출감 일정 등록 — ' + s.schedule.label, 'act sc', () => go({tab: 'sched', prefill: s.schedule.reason})));
+    if(s.goto) acts.appendChild(btn('↪ ' + s.goto.label + ' 하러 가기', 'act go', () => startRun(s.goto.p, s.goto.a, true)));
+    c.appendChild(acts);
+  }
+  basisLine(c, s.basis);
+  const ex = el('div', 'except'); ex.hidden = true;
+  const inp = el('input'); inp.placeholder = s.level === 'required' ? '필수 단계 — 못 한 이유' : '하지 않은 이유';
+  const save = () => { const v = inp.value.trim(); if(!v){ inp.focus(); return; }
+    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v}); nr.i++;
+    if(s.level === 'required') toast('⚠️ 필수 단계를 예외로 넘겼습니다. 책임자 보고·사유 기록', true);
+    go({run: nr}); };
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); save(); } };
+  ex.appendChild(inp); ex.appendChild(btn('저장', 'warn', save)); c.appendChild(ex);
+  view.appendChild(c);
+  bar.hidden = false;
+  bar.appendChild(btn('◀ 이전', '', back));
+  bar.appendChild(btn('⏭ 예외', 'warn', () => { ex.hidden = !ex.hidden; if(!ex.hidden){ inp.focus(); ex.scrollIntoView({block: 'center'}); } }));
+  bar.appendChild(btn('✅ 확인', 'primary wide', () => { const nr = clone(run); nr.results.push({text: s.text, state: 'done'}); nr.i++; go({run: nr}); }));
 }
-function summaryText(){
-  const t = new Date();
-  const lines = [`[${S.title}] ${localIso(t).replace('T', ' ')}`];
-  if(S.picked.length) lines.push('구분: ' + S.picked.join(' / '));
-  S.results.forEach((r, i) => lines.push(`${i + 1}. [${r.state === 'done' ? '확인' : '예외'}] ${r.text}` + (r.note ? ` — 사유: ${r.note}` : '')));
+function summaryText(r, run){
+  const lines = [`[${r.title}] ${localIso(new Date()).replace('T', ' ')}`];
+  if(run.picked.length) lines.push('구분: ' + run.picked.join(' / '));
+  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.note ? ` — 사유: ${x.note}` : '')));
   return lines.join('\n');
 }
-function finish(){
-  setProgress();
-  const skips = S.results.filter(r => r.state === 'skip');
-  const m = bot(`🏁 ${S.title} 안내를 마쳤습니다.\n확인 ${S.results.length - skips.length}건` + (skips.length ? `, 예외 ${skips.length}건` : ''));
-  if(skips.length){ const ul = el('ul', 'docs'); skips.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.note}`))); m.appendChild(ul); }
-  endMenu(true);
+function renderFinish(r, run){
+  head(r.title, '완료'); setProgress(1);
+  const skips = run.results.filter(x => x.state === 'skip');
+  const c = el('div', 'card done');
+  c.appendChild(el('h2', '', '🏁 안내를 마쳤습니다'));
+  c.appendChild(el('div', 'big', `확인 ${run.results.length - skips.length}건` + (skips.length ? ` · 예외 ${skips.length}건` : '')));
+  if(skips.length){ const ul = el('ul', 'docs'); skips.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.note}`))); c.appendChild(ul); }
+  const copy = btn('📋 결과 복사 (근무일지용)', 'primary block', async () => {
+    const text = summaryText(r, run);
+    try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }
+    catch(e){ const ta = el('textarea'); ta.value = text; ta.rows = 8; c.appendChild(ta); ta.select(); toast('길게 눌러 복사하세요'); } });
+  c.appendChild(copy); view.appendChild(c);
+  bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
+  if(run.parent) bar.appendChild(btn(`↩ ${flow(run.parent.p, run.parent.answers).title}(으)로`, 'go wide', () => go({run: run.parent})));
+  bar.appendChild(btn('🏠 처음으로', run.parent ? '' : 'primary wide', () => go({tab: 'home', run: null})));
 }
-function endMenu(withCopy){
-  const list = [];
-  if(withCopy) list.push({label: '📋 결과 복사', cls: 'primary', fn: async () => {
-    const text = summaryText();
-    try { await navigator.clipboard.writeText(text); bot('📋 복사했습니다.'); }
-    catch(e){ const mm = bot('아래 내용을 길게 눌러 복사하세요.'); const ta = el('textarea'); ta.value = text; ta.rows = 8; ta.style.width = '100%'; mm.appendChild(ta); }
-    endMenu(false); }});
-  if(STACK.length){ const prev = STACK[STACK.length - 1];
-    list.push({label: `↩ ${prev.title}(으)로`, cls: 'go', fn: () => { S = STACK.pop(); log.appendChild(el('hr')); bot(`${S.title} ${S.i + 1}단계부터 이어갑니다.`); $('#title').textContent = S.title; showStep(); }}); }
-  list.push({label: '처음으로', fn: welcome});
-  opts(list);
-}
-$('#composer').addEventListener('submit', e => {
-  e.preventDefault(); const q = $('#q').value.trim(); if(!q) return; $('#q').value = '';
-  if(location.hash !== '#chat' && location.hash !== '') location.hash = '#chat';
-  user(q);
+
+/* ── 질문 검색 ── */
+function renderSearch(){
+  const q = NAV.q || ''; head('검색', q);
+  view.appendChild(searchBox(q));
   const routes = route(q), hits = search(q);
-  if(routes.length){ bot('이 업무의 절차를 안내해 드릴까요?');
-    opts(routes.slice(0, 3).map((k, i) => ({label: `${PROCS[k].icon || ''} ${PROCS[k].title}`, cls: i ? '' : 'primary', fn: () => { log.appendChild(el('hr')); start(k, {}); }}))); }
-  if(hits.length){ const m = bot('관련 절차·근거:');
-    hits.forEach(h => { const d = el('div', 'hit'); d.appendChild(el('div', 'src', h.source)); d.appendChild(el('div', '', h.text));
+  if(routes.length){ view.appendChild(el('h3', 'glabel', '이 업무의 절차를 안내할까요?'));
+    const list = el('div', 'choices'); routes.slice(0, 3).forEach((k, i) => list.appendChild(btn(`${PROCS[k].icon || ''} ${PROCS[k].title}`, i ? '' : 'primary', () => startRun(k, {}))));
+    view.appendChild(list); }
+  if(hits.length){ view.appendChild(el('h3', 'glabel', '관련 절차·근거'));
+    hits.forEach(h => { const d = el('div', 'card'); d.appendChild(el('div', 'grp', h.source)); d.appendChild(el('div', '', h.text));
       if(h.docs.length) d.appendChild(el('div', 'how', '📄 ' + h.docs.join(' / '))); if(h.how) d.appendChild(el('div', 'how', '💡 ' + h.how));
-      basisLine(d, h.basis); m.appendChild(d); }); }
-  else if(!routes.length) bot('등록된 절차에서 찾지 못했습니다 (근거 미등록).\n추측해서 답하지 않습니다. 관서 매뉴얼·책임자에게 확인하세요.');
-});
+      basisLine(d, h.basis); view.appendChild(d); }); }
+  if(!routes.length && !hits.length){ const c = el('div', 'card pre'); c.textContent = '등록된 절차에서 찾지 못했습니다 (근거 미등록).\n추측해서 답하지 않습니다. 관서 매뉴얼·책임자에게 확인하세요.'; view.appendChild(c); }
+}
 
 /* ══════════════ 출감 일정 (이 휴대폰에만 저장) ══════════════ */
 const KEY = 'cso.schedules';
-let PREFILL = '';
 function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
 function save(list){ localStorage.setItem(KEY, JSON.stringify(list)); }
 function fmtLeft(ms){ const mins = Math.floor(Math.abs(ms) / 60000), d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = mins % 60;
@@ -242,7 +304,8 @@ function notify(items){
   localStorage.setItem('cso.notified', JSON.stringify(sent));
 }
 function renderSched(){
-  const v = $('#v-sched'); v.innerHTML = '';
+  head('출감 일정', '가명·호실로 등록'); const v = view;
+  const rerender = () => { NAV = {...NAV, prefill: ''}; history.replaceState(NAV, ''); render(); refreshAlerts(); };
   const form = el('div', 'card'); form.innerHTML = `<h2>출감 일정 등록</h2>
     <label>유치인 (가명·호실)</label><input id="sPerson" maxlength="40" placeholder="예: 3호실 김○○">
     <label>출감 사유</label><select id="sReason">${['일시출감', '최종 출감', '기타'].map(k => `<optgroup label="${k}">` +
@@ -257,7 +320,7 @@ function renderSched(){
       ${'Notification' in window && Notification.permission !== 'granted' ? '<button class="btn" id="sNotif">🔔 알림 허용</button>' : ''}</div>
     <div class="small muted" style="margin-top:6px">하루 전·당일·2시간 전·지남을 위쪽 알림줄로 표시합니다. 일정은 이 휴대폰에만 저장됩니다.</div>`;
   v.appendChild(form);
-  const reason = $('#sReason'); if(PREFILL){ reason.value = PREFILL; PREFILL = ''; }
+  const reason = $('#sReason'); if(NAV.prefill){ reason.value = NAV.prefill; }
   const sync = () => { const r = REASONS[reason.value] || {}; $('#cH48').hidden = r.calc !== 'h48'; $('#cDays').hidden = r.calc !== 'days';
     if(r.default_days) $('#sDays').value = r.default_days; };
   reason.onchange = sync; sync();
@@ -271,9 +334,9 @@ function renderSched(){
     const person = $('#sPerson').value.trim(), due = $('#sDue').value;
     if(!person || !due){ $('#sOut').textContent = '유치인(가명·호실)과 출감 예정 일시를 입력하세요.'; return; }
     const list = load(); list.push({id: Date.now().toString(36), person, reason: reason.value, due, memo: $('#sMemo').value.trim(), status: 'planned', created: localIso(new Date())});
-    save(list); renderSched(); refreshAlerts();
+    save(list); rerender(); toast('등록했습니다');
   };
-  const nb = $('#sNotif'); if(nb) nb.onclick = () => Notification.requestPermission().then(() => { renderSched(); refreshAlerts(); });
+  const nb = $('#sNotif'); if(nb) nb.onclick = () => Notification.requestPermission().then(rerender);
 
   const items = annotated();
   const box = el('div', 'card'); box.appendChild(el('h2', '', `일정 ${items.filter(s => s.status === 'planned').length}건`));
@@ -288,15 +351,16 @@ function renderSched(){
     const ops = it.querySelector('.ops');
     const btn = (label, cls, fn) => { const b = el('button', 'btn ' + cls, label); b.onclick = fn; ops.appendChild(b); };
     const g = (REASONS[s.reason] || {}).guide;
-    if(g) btn('📋 절차', '', () => { location.hash = '#chat'; log.appendChild(el('hr')); start(g.p, Object.fromEntries(Object.entries(g.a || {}).map(([k, v2]) => [k, str(v2)]))); });
-    const setStatus = st => { const list = load(); const x = list.find(y => y.id === s.id); x.status = st; save(list); renderSched(); refreshAlerts(); };
+    if(g) btn('📋 절차', '', () => startRun(g.p, Object.fromEntries(Object.entries(g.a || {}).map(([k, v2]) => [k, str(v2)]))));
+    const setStatus = st => { const list = load(); const x = list.find(y => y.id === s.id); x.status = st; save(list); rerender(); };
     if(s.status === 'planned'){
       btn('완료', 'primary', () => setStatus('done')); btn('취소', '', () => setStatus('cancelled'));
-      btn('변경', '', () => { const nv = prompt('새 출감 예정 일시 (예: 2026-12-20T10:00)', s.due); if(!nv || isNaN(new Date(nv))) return;
-        const list = load(); list.find(y => y.id === s.id).due = nv.slice(0, 16); save(list); renderSched(); refreshAlerts(); });
+      btn('변경', '', () => { if(it.querySelector('.chg')) return; const box = el('div', 'chg'); const di = el('input'); di.type = 'datetime-local'; di.value = s.due;
+        const ok = el('button', 'btn primary', '저장'); ok.onclick = () => { if(!di.value) return; const list = load(); list.find(y => y.id === s.id).due = di.value; save(list); rerender(); };
+        box.appendChild(di); box.appendChild(ok); it.appendChild(box); di.focus(); });
     } else {
       btn('되돌리기', '', () => setStatus('planned'));
-      btn('삭제', '', () => { save(load().filter(y => y.id !== s.id)); renderSched(); refreshAlerts(); });
+      btn('삭제', '', () => { save(load().filter(y => y.id !== s.id)); rerender(); });
     }
     box.appendChild(it);
   });
@@ -305,7 +369,7 @@ function renderSched(){
 
 /* ══════════════ 근거·정보 ══════════════ */
 function renderInfo(){
-  const v = $('#v-info'); v.innerHTML = '';
+  head('근거·정보'); const v = view;
   const about = el('div', 'card'); about.innerHTML = `<h2>이 앱</h2><div class="small">유치장 업무 절차 안내 챗봇 · 출감 일정 알림 — 인터넷 없이 동작합니다.<br>
     절차 데이터: ${D.built} 기준 · 모든 절차·근거는 <b>검증 전 초안</b>이며 입감·석방·투약 결정은 담당 경찰관·책임자가 합니다.<br>
     출감 일정은 이 휴대폰 브라우저에만 저장되며 서버로 보내지 않습니다. 실명 대신 가명·호실을 쓰세요.<br>
@@ -317,18 +381,16 @@ function renderInfo(){
   v.appendChild(list);
 }
 
-/* ══════════════ 탭 · 시작 ══════════════ */
-function show(){
-  const tab = (location.hash || '#chat').slice(1);
-  ['chat', 'sched', 'info'].forEach(t => $('#v-' + t).hidden = t !== tab);
-  document.querySelectorAll('.tabs a[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  document.body.classList.toggle('nochat', tab !== 'chat');
-  if(tab === 'sched'){ $('#title').textContent = '출감 일정'; $('#sub').textContent = ''; $('#prog').hidden = true; renderSched(); }
-  else if(tab === 'info'){ $('#title').textContent = '근거·정보'; $('#sub').textContent = ''; $('#prog').hidden = true; renderInfo(); }
-  else { $('#title').textContent = S ? S.title : '유치안심ON'; setProgress(); }
-}
-window.addEventListener('hashchange', show);
-welcome(); show(); refreshAlerts();
+
+/* ══════════════ 시작 ══════════════ */
+NAV = (history.state && history.state.tab) ? history.state : {...HOME, tab: location.hash === '#sched' ? 'sched' : 'home'};
+history.replaceState(NAV, '', location.pathname);
+render(); refreshAlerts();
 setInterval(refreshAlerts, 60000);
 document.addEventListener('visibilitychange', () => { if(!document.hidden) refreshAlerts(); });
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  // 새 버전이 설치되면 한 번 새로고침해 바로 반영 (진행 중 단계는 기록에 남아 그대로 이어짐)
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if(had && !window.__reloaded){ window.__reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

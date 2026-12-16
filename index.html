@@ -15,28 +15,23 @@
 </head>
 <body>
 <header class="top">
-  <div class="bar"><b id="title">유치안심ON</b><span id="sub"></span></div>
-  <div class="draft">절차·근거는 검증 전 초안 · 유치인은 가명·호실로만</div>
-  <a id="alertBar" class="alertbar" href="#sched" hidden></a>
+  <div class="bar">
+    <button id="back" class="hbtn" type="button" aria-label="이전 단계">◀</button>
+    <div class="ttl"><b id="title">유치안심ON</b><span id="sub"></span></div>
+    <button id="home" class="hbtn" type="button" aria-label="홈">🏠</button>
+  </div>
   <div class="progress" id="prog" hidden><div></div></div>
+  <a id="alertBar" class="alertbar" href="#" hidden></a>
 </header>
-<main>
-  <section id="v-chat">
-    <div id="log"></div>
-  </section>
-  <section id="v-sched" hidden></section>
-  <section id="v-info" hidden></section>
-</main>
-<form id="composer" class="composer">
-  <input id="q" placeholder="질문 예: 석방 전에 꼭 확인할 것" autocomplete="off" enterkeyhint="send">
-  <button>보내기</button>
-</form>
+<main><div id="view"></div><div class="draft">절차·근거는 검증 전 초안 · 결정은 담당 경찰관·책임자 · 유치인은 가명·호실로만</div></main>
+<div id="actionbar" class="actionbar" hidden></div>
 <nav class="tabs">
-  <a href="#chat" data-tab="chat"><b>🤖</b>절차 안내</a>
-  <a href="#sched" data-tab="sched"><b>⏰</b>출감 일정<span class="cnt" id="cnt" hidden></span></a>
-  <a href="manual/" data-ext="1"><b>🚑</b>응급 매뉴얼</a>
-  <a href="#info" data-tab="info"><b>📚</b>근거·정보</a>
+  <button type="button" data-tab="home"><b>🤖</b>절차</button>
+  <button type="button" data-tab="sched"><b>⏰</b>출감 일정<span class="cnt" id="cnt" hidden></span></button>
+  <a href="manual/"><b>🚑</b>응급 매뉴얼</a>
+  <button type="button" data-tab="info"><b>📚</b>근거·정보</button>
 </nav>
+<div id="toast" class="toast"></div>
 <noscript><p style="padding:20px">이 앱은 자바스크립트가 필요합니다.</p></noscript>
 <script src="data.js"></script>
 <script src="app.js"></script>
