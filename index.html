@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14325c">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="유치안심ON">
+<title>유치안심ON 절차 안내</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="manual/icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="bar"><b id="title">유치안심ON</b><span id="sub"></span></div>
+  <div class="draft">절차·근거는 검증 전 초안 · 유치인은 가명·호실로만</div>
+  <a id="alertBar" class="alertbar" href="#sched" hidden></a>
+  <div class="progress" id="prog" hidden><div></div></div>
+</header>
+<main>
+  <section id="v-chat">
+    <div id="log"></div>
+  </section>
+  <section id="v-sched" hidden></section>
+  <section id="v-info" hidden></section>
+</main>
+<form id="composer" class="composer">
+  <input id="q" placeholder="질문 예: 석방 전에 꼭 확인할 것" autocomplete="off" enterkeyhint="send">
+  <button>보내기</button>
+</form>
+<nav class="tabs">
+  <a href="#chat" data-tab="chat"><b>🤖</b>절차 안내</a>
+  <a href="#sched" data-tab="sched"><b>⏰</b>출감 일정<span class="cnt" id="cnt" hidden></span></a>
+  <a href="manual/" data-ext="1"><b>🚑</b>응급 매뉴얼</a>
+  <a href="#info" data-tab="info"><b>📚</b>근거·정보</a>
+</nav>
+<noscript><p style="padding:20px">이 앱은 자바스크립트가 필요합니다.</p></noscript>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
