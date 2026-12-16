@@ -1,6 +1,7 @@
-/* 유치안심ON 휴대폰 오프라인 앱 — 절차 안내 챗봇 · 출감 일정 알림
-   서버·외부 전송 없음. 출감 일정은 이 휴대폰 브라우저(localStorage)에만 저장됩니다.
-   절차 데이터(data.js)는 tools/build_mobile.py 가 rules/*.yaml 에서 만듭니다. */
+/* 유치안심ON 화면 — 절차 안내 챗봇 · 출감 일정 알림 (휴대폰 앱과 PC 프로그램이 같은 파일을 씀)
+   휴대폰: 서버·외부 전송 없음. 출감 일정은 이 휴대폰 브라우저(localStorage)에만 저장됩니다.
+   PC 프로그램: app/static/pc.js 가 window.CSO_STORE 로 일정을 PC 프로그램 DB 에 저장합니다.
+   절차 데이터(data.js)는 tools/build_mobile.py 가 rules/*.yaml 에서 만듭니다 (PC 는 /app/data.js). */
 'use strict';
 const D = window.CSO;
 const $ = s => document.querySelector(s);
@@ -29,6 +30,11 @@ function basisList(ids){
   return (ids || []).map(id => D.basis[id]).filter(Boolean)
     .map(b => ({title: b.title, article: b.article, summary: b.summary, status: b.verified ? '검증됨' : '검증 전'}));
 }
+/* 관서 매뉴얼 (PC 프로그램에서 등록한 것만 있음 — 휴대폰 앱에는 없음) */
+function customList(key){
+  return (D.custom || []).filter(c => c.item_key === key)
+    .map(c => ({title: c.title, article: c.article || '', summary: c.summary, status: c.status}));
+}
 function flow(p, answers){
   const proc = PROCS[p];
   if(!proc) return {title: '알 수 없는 업무', stop: '해당 업무의 절차가 없습니다.'};
@@ -42,9 +48,9 @@ function flow(p, answers){
     chosen[q.id] = opt; if(opt.intro) intro.push(opt.intro);
   }
   const steps = [];
-  proc.sections.forEach(sec => {
+  proc.sections.forEach((sec, si) => {
     if(!match(sec.when, answers)) return;
-    sec.steps.forEach(st => {
+    sec.steps.forEach((st, ti) => {
       if(!match(st.when, answers)) return;
       const links = [];
       (st.links || []).forEach(ln => {
@@ -54,7 +60,7 @@ function flow(p, answers){
       const goto = st.goto ? {p: st.goto.p, a: Object.fromEntries(Object.entries(st.goto.a || {}).map(([k, v]) => [k, str(v)])), label: PROCS[st.goto.p].title} : null;
       const schedule = st.schedule ? {reason: st.schedule, label: REASONS[st.schedule].label} : null;
       steps.push({group: sec.title || '', text: st.text, how: st.how || '', level: st.level || 'required', docs: st.docs || [],
-        basis: basisList(stepIds(st)), duties: dutyList(st), links, goto, schedule});
+        basis: basisList(stepIds(st)).concat(customList(`${p}.${si + 1}.${ti + 1}`)), duties: dutyList(st), links, goto, schedule});
     });
   });
   return {title: proc.title, intro, steps};
@@ -78,6 +84,7 @@ function search(q, limit = 6){
   for(const [k, p] of Object.entries(PROCS)) for(const sec of p.sections) for(const st of sec.steps)
     docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st)});
   for(const [id, b] of Object.entries(D.basis)) docs.push({source: `${b.layer} › ${b.title}`, text: `${b.article} — ${b.summary}`, how: '', docs: [], basis: [id]});
+  for(const c of D.custom || []) docs.push({source: `${c.layer}(${c.status}) › ${c.title}`, text: `${c.article || ''} ${c.summary}`.trim(), how: c.source || '', docs: [], basis: []});
   return docs.map(d => { const hay = `${d.source} ${d.text} ${d.how} ${d.docs.join(' ')}`; return [ts.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0), d]; })
     .filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => ({...x[1], basis: basisList(x[1].basis)}));
 }
@@ -381,10 +388,19 @@ function renderSearch(){
     faqList('이런 질문은 어떠세요?'); }
 }
 
-/* ══════════════ 출감 일정 (이 휴대폰에만 저장) ══════════════ */
+/* ══════════════ 출감 일정 ══════════════
+   저장소: 휴대폰은 이 브라우저(localStorage), PC 프로그램은 pc.js 의 CSO_STORE (프로그램 DB) */
 const KEY = 'cso.schedules';
-function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } }
-function save(list){ localStorage.setItem(KEY, JSON.stringify(list)); }
+const LOCAL_STORE = {
+  where: '이 휴대폰',
+  list(){ try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } },
+  put(list){ localStorage.setItem(KEY, JSON.stringify(list)); },
+  async sync(){},
+  async add(x){ const l = this.list(); l.push({id: Date.now().toString(36), status: 'planned', created: localIso(new Date()), ...x}); this.put(l); },
+  async update(id, patch){ const l = this.list(); const x = l.find(y => y.id === id); if(x) Object.assign(x, patch); this.put(l); },
+  async remove(id){ this.put(this.list().filter(y => y.id !== id)); },
+};
+const STORE = window.CSO_STORE || LOCAL_STORE;
 function fmtLeft(ms){ const mins = Math.floor(Math.abs(ms) / 60000), d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = mins % 60;
   return (d ? `${d}일 ${h}시간` : h ? `${h}시간 ${m}분` : `${m}분`) + (ms < 0 ? ' 지남' : ' 남음'); }
 function evaluate(due, now){
@@ -399,7 +415,7 @@ function evaluate(due, now){
 }
 function annotated(){
   const now = new Date();
-  return load().map(s => { const [level, left] = s.status === 'planned' ? evaluate(new Date(s.due), now) : ['none', ''];
+  return STORE.list().map(s => { const [level, left] = s.status === 'planned' ? evaluate(new Date(s.due), now) : ['none', ''];
     return {...s, level, left, label: (REASONS[s.reason] || {}).label || s.reason, kind: (REASONS[s.reason] || {}).kind || ''}; })
     .sort((a, b) => (a.status !== 'planned') - (b.status !== 'planned') || a.due.localeCompare(b.due));
 }
@@ -425,7 +441,9 @@ function notify(items){
 function renderSched(){
   head('출감 일정', '가명·호실로 등록'); const v = view;
   const rerender = () => { NAV = {...NAV, prefill: ''}; history.replaceState(NAV, ''); render(); refreshAlerts(); };
+  const act = p => p.then(rerender, e => toast(e.message, true));
   const form = el('div', 'card'); form.innerHTML = `<h2>출감 일정 등록</h2>
+    ${STORE.officer ? '<label>근무자 (등록·완료 처리자로 남음)</label><input id="sOfficer" maxlength="20" placeholder="이름">' : ''}
     <label>유치인 (가명·호실)</label><input id="sPerson" maxlength="40" placeholder="예: 3호실 김○○">
     <label>출감 사유</label><select id="sReason">${['일시출감', '최종 출감', '기타'].map(k => `<optgroup label="${k}">` +
       D.schedule_reasons.filter(r => r.kind === k).map(r => `<option value="${r.key}">${r.label}</option>`).join('') + '</optgroup>').join('')}</select>
@@ -437,8 +455,9 @@ function renderSched(){
     <label>메모</label><input id="sMemo" maxlength="200" placeholder="장소·인수 기관 등">
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="sAdd">등록</button>
       ${'Notification' in window && Notification.permission !== 'granted' ? '<button class="btn" id="sNotif">🔔 알림 허용</button>' : ''}</div>
-    <div class="small muted" style="margin-top:6px">하루 전·당일·2시간 전·지남을 위쪽 알림줄로 표시합니다. 일정은 이 휴대폰에만 저장됩니다.</div>`;
+    <div class="small muted" style="margin-top:6px">하루 전·당일·2시간 전·지남을 위쪽 알림줄로 표시합니다. 일정은 ${STORE.where}에만 저장됩니다.</div>`;
   v.appendChild(form);
+  const off = $('#sOfficer'); if(off) off.value = STORE.officer();
   const reason = $('#sReason'); if(NAV.prefill){ reason.value = NAV.prefill; }
   const sync = () => { const r = REASONS[reason.value] || {}; $('#cH48').hidden = r.calc !== 'h48'; $('#cDays').hidden = r.calc !== 'days';
     if(r.default_days) $('#sDays').value = r.default_days; };
@@ -452,8 +471,9 @@ function renderSched(){
   $('#sAdd').onclick = () => {
     const person = $('#sPerson').value.trim(), due = $('#sDue').value;
     if(!person || !due){ $('#sOut').textContent = '유치인(가명·호실)과 출감 예정 일시를 입력하세요.'; return; }
-    const list = load(); list.push({id: Date.now().toString(36), person, reason: reason.value, due, memo: $('#sMemo').value.trim(), status: 'planned', created: localIso(new Date())});
-    save(list); rerender(); toast('등록했습니다');
+    if(off && !off.value.trim()){ $('#sOut').textContent = '근무자 이름을 입력하세요. 등록자로 남습니다.'; off.focus(); return; }
+    act((off ? STORE.setOfficer(off.value.trim()) : Promise.resolve())
+      .then(() => STORE.add({person, reason: reason.value, due, memo: $('#sMemo').value.trim()})).then(() => toast('등록했습니다')));
   };
   const nb = $('#sNotif'); if(nb) nb.onclick = () => Notification.requestPermission().then(rerender);
 
@@ -466,20 +486,20 @@ function renderSched(){
     it.querySelector('.lv').textContent = s.status === 'planned' ? s.left : (s.status === 'done' ? '완료' : '취소');
     const d = new Date(s.due); it.querySelector('b').textContent = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} (${'일월화수목금토'[d.getDay()]}) ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     it.querySelectorAll('.small')[0].textContent = `${s.person} · ${s.label}`;
-    it.querySelectorAll('.small')[1].textContent = s.memo || '';
+    it.querySelectorAll('.small')[1].textContent = [s.memo, s.by ? '등록 ' + s.by : ''].filter(Boolean).join(' · ');
     const ops = it.querySelector('.ops');
     const btn = (label, cls, fn) => { const b = el('button', 'btn ' + cls, label); b.onclick = fn; ops.appendChild(b); };
     const g = (REASONS[s.reason] || {}).guide;
     if(g) btn('📋 절차', '', () => startRun(g.p, Object.fromEntries(Object.entries(g.a || {}).map(([k, v2]) => [k, str(v2)]))));
-    const setStatus = st => { const list = load(); const x = list.find(y => y.id === s.id); x.status = st; save(list); rerender(); };
+    const setStatus = st => act(STORE.update(s.id, {status: st}));
     if(s.status === 'planned'){
       btn('완료', 'primary', () => setStatus('done')); btn('취소', '', () => setStatus('cancelled'));
       btn('변경', '', () => { if(it.querySelector('.chg')) return; const box = el('div', 'chg'); const di = el('input'); di.type = 'datetime-local'; di.value = s.due;
-        const ok = el('button', 'btn primary', '저장'); ok.onclick = () => { if(!di.value) return; const list = load(); list.find(y => y.id === s.id).due = di.value; save(list); rerender(); };
+        const ok = el('button', 'btn primary', '저장'); ok.onclick = () => { if(di.value) act(STORE.update(s.id, {due: di.value})); };
         box.appendChild(di); box.appendChild(ok); it.appendChild(box); di.focus(); });
     } else {
       btn('되돌리기', '', () => setStatus('planned'));
-      btn('삭제', '', () => { save(load().filter(y => y.id !== s.id)); rerender(); });
+      btn('삭제', '', () => act(STORE.remove(s.id)));
     }
     box.appendChild(it);
   });
@@ -491,9 +511,18 @@ function renderInfo(){
   head('근거·정보'); const v = view;
   const about = el('div', 'card'); about.innerHTML = `<h2>이 앱</h2><div class="small">유치장 업무 절차 안내 챗봇 · 출감 일정 알림 — 인터넷 없이 동작합니다.<br>
     절차 데이터: ${D.built} 기준 · 모든 절차·근거는 <b>검증 전 초안</b>이며 입감·석방·투약 결정은 담당 경찰관·책임자가 합니다.<br>
-    출감 일정은 이 휴대폰 브라우저에만 저장되며 서버로 보내지 않습니다. 실명 대신 가명·호실을 쓰세요.<br>
-    응급 증상별 안내는 앱 안의 <a href="manual/">유치인 응급대응 매뉴얼</a>을 사용합니다.</div>`;
+    ${D.server ? '출감 일정은 이 PC 프로그램(instance 폴더)에만 저장되며 외부로 보내지 않습니다.' : '출감 일정은 이 휴대폰 브라우저에만 저장되며 서버로 보내지 않습니다.'} 실명 대신 가명·호실을 쓰세요.<br>
+    응급 증상별 안내는 앱 안의 <a href="${D.manual.url}">유치인 응급대응 매뉴얼</a>을 사용합니다.</div>`;
   v.appendChild(about);
+  if(D.server){
+    const m = el('div', 'card'); m.appendChild(el('h2', '', '관서 매뉴얼 · 근거 검증'));
+    const acts = el('div', 'acts');
+    [['📚 관서 매뉴얼 등록·승인', D.server.rules_url], ['🖨 근거 검증표 (인쇄해서 조문 대조)', D.server.review_url]]
+      .forEach(([t, u]) => { const a = el('a', 'act go', t); a.href = u; acts.appendChild(a); });
+    m.appendChild(acts);
+    if((D.custom || []).length) m.appendChild(el('div', 'small', `등록된 관서 매뉴얼 ${D.custom.length}건 — 해당 단계 근거와 검색에 함께 나옵니다.`));
+    v.appendChild(m);
+  }
   const list = el('div', 'card'); list.appendChild(el('h2', '', '법령·규칙 근거'));
   Object.values(D.basis).forEach(b => { const d = el('details'); const s = el('summary', '', `${b.title} ${b.article}`);
     d.appendChild(s); d.appendChild(el('div', 'small', b.summary + (b.verified ? '' : ' (검증 전)'))); list.appendChild(d); });
@@ -503,11 +532,19 @@ function renderInfo(){
 
 /* ══════════════ 시작 ══════════════ */
 NAV = (history.state && history.state.tab) ? history.state : {...HOME, tab: location.hash === '#sched' ? 'sched' : 'home'};
+const START = new URLSearchParams(location.search);   // ?p=업무&a={"질문":"답"} → 그 절차를 바로 엶
 history.replaceState(NAV, '', location.pathname);
-render(); refreshAlerts();
-setInterval(refreshAlerts, 60000);
-document.addEventListener('visibilitychange', () => { if(!document.hidden) refreshAlerts(); });
-if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+if(!history.state.run && PROCS[START.get('p')]){
+  let a = {}; try { a = JSON.parse(START.get('a') || '{}'); } catch(e){ a = {}; }
+  startRun(START.get('p'), Object.fromEntries(Object.entries(a && typeof a === 'object' ? a : {}).map(([k, v]) => [k, str(v)])));
+} else render();
+const tick = () => { const before = JSON.stringify(STORE.list());   // 바뀐 게 있고 입력 중이 아닐 때만 다시 그림
+  return STORE.sync().then(() => { if(NAV.tab === 'sched' && JSON.stringify(STORE.list()) !== before && !view.contains(document.activeElement)) render(); refreshAlerts(); },
+    () => refreshAlerts()); };
+refreshAlerts(); tick();
+setInterval(tick, 60000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(); });
+if('serviceWorker' in navigator && location.protocol.startsWith('http') && !D.server){
   // 새 버전이 설치되면 한 번 새로고침해 바로 반영 (진행 중 단계는 기록에 남아 그대로 이어짐)
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if(had && !window.__reloaded){ window.__reloaded = true; location.reload(); } });
