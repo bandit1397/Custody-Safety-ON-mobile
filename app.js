@@ -17,6 +17,14 @@ function manualLink(path){
   const label = page === 'sit' && sub ? D.manual.situations[sub] : (D.manual.pages[page] || path);
   return {label, url: D.manual.url + (path ? '#/' + path : '')};
 }
+const DUTY = {report: '유치인보호주무자 보고', log: '근무일지 기재'};
+function stepIds(st){ const out = []; ['basis', 'report', 'log'].forEach(f => (st[f] || []).forEach(id => { if(!out.includes(id)) out.push(id); })); return out; }
+function dutyList(st){
+  const out = [];
+  Object.keys(DUTY).forEach(kind => (st[kind] || []).forEach(id => { const b = D.basis[id];
+    out.push({kind, label: b[kind + '_to'] || DUTY[kind], clause: b.short || b.article, law: b.title, summary: b.summary}); }));
+  return out;
+}
 function basisList(ids){
   return (ids || []).map(id => D.basis[id]).filter(Boolean)
     .map(b => ({title: b.title, article: b.article, summary: b.summary, status: b.verified ? '검증됨' : '검증 전'}));
@@ -46,7 +54,7 @@ function flow(p, answers){
       const goto = st.goto ? {p: st.goto.p, a: Object.fromEntries(Object.entries(st.goto.a || {}).map(([k, v]) => [k, str(v)])), label: PROCS[st.goto.p].title} : null;
       const schedule = st.schedule ? {reason: st.schedule, label: REASONS[st.schedule].label} : null;
       steps.push({group: sec.title || '', text: st.text, how: st.how || '', level: st.level || 'required', docs: st.docs || [],
-        basis: basisList(st.basis), links, goto, schedule});
+        basis: basisList(stepIds(st)), duties: dutyList(st), links, goto, schedule});
     });
   });
   return {title: proc.title, intro, steps};
@@ -68,7 +76,7 @@ function search(q, limit = 6){
   const ts = terms(q); if(!ts.length) return [];
   const docs = [];
   for(const [k, p] of Object.entries(PROCS)) for(const sec of p.sections) for(const st of sec.steps)
-    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: st.basis});
+    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st)});
   for(const [id, b] of Object.entries(D.basis)) docs.push({source: `${b.layer} › ${b.title}`, text: `${b.article} — ${b.summary}`, how: '', docs: [], basis: [id]});
   return docs.map(d => { const hay = `${d.source} ${d.text} ${d.how} ${d.docs.join(' ')}`; return [ts.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0), d]; })
     .filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => ({...x[1], basis: basisList(x[1].basis)}));
@@ -90,6 +98,12 @@ function basisLine(parent, basis){
   b.appendChild(document.createTextNode('근거 '));
   basis.forEach(x => { const s = el('span', '', `${x.title} ${x.article}` + (x.status !== '검증됨' ? ` (${x.status})` : '')); s.title = x.summary; b.appendChild(s); });
   parent.appendChild(b);
+}
+function dutyBoxes(parent, duties){
+  (duties || []).forEach(d => { const b = el('div', 'duty');
+    b.appendChild(el('b', '', `${d.kind === 'report' ? '📘' : '📝'} ${d.label}`));
+    b.appendChild(el('span', 'dl', ` · ${d.law} ${d.clause}`));
+    b.appendChild(el('small', '', d.summary)); parent.appendChild(b); });
 }
 function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appendChild(el('li', '', '📄 ' + x))); return ul; }
 
@@ -202,6 +216,7 @@ function renderRun(){
   c.appendChild(el('h2', 'stext', s.text));
   if(s.docs.length) c.appendChild(docsList(s.docs));
   if(s.how) c.appendChild(el('div', 'how', '💡 ' + s.how));
+  dutyBoxes(c, s.duties);
   if(s.links.length || s.schedule || s.goto){
     const acts = el('div', 'acts');
     s.links.forEach(l => { const a = el('a', 'act em', '🚑 ' + l.label); a.href = l.url; acts.appendChild(a); });
@@ -213,7 +228,7 @@ function renderRun(){
   const ex = el('div', 'except'); ex.hidden = true;
   const inp = el('input'); inp.placeholder = s.level === 'required' ? '필수 단계 — 못 한 이유' : '하지 않은 이유';
   const save = () => { const v = inp.value.trim(); if(!v){ inp.focus(); return; }
-    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v}); nr.i++;
+    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v, duties: s.duties}); nr.i++;
     if(s.level === 'required') toast('⚠️ 필수 단계를 예외로 넘겼습니다. 책임자 보고·사유 기록', true);
     go({run: nr}); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); save(); } };
@@ -222,12 +237,12 @@ function renderRun(){
   bar.hidden = false;
   bar.appendChild(btn('◀ 이전', '', back));
   bar.appendChild(btn('⏭ 예외', 'warn', () => { ex.hidden = !ex.hidden; if(!ex.hidden){ inp.focus(); ex.scrollIntoView({block: 'center'}); } }));
-  bar.appendChild(btn('✅ 확인', 'primary wide', () => { const nr = clone(run); nr.results.push({text: s.text, state: 'done'}); nr.i++; go({run: nr}); }));
+  bar.appendChild(btn('✅ 확인', 'primary wide', () => { const nr = clone(run); nr.results.push({text: s.text, state: 'done', duties: s.duties}); nr.i++; go({run: nr}); }));
 }
 function summaryText(r, run){
   const lines = [`[${r.title}] ${localIso(new Date()).replace('T', ' ')}`];
   if(run.picked.length) lines.push('구분: ' + run.picked.join(' / '));
-  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.note ? ` — 사유: ${x.note}` : '')));
+  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.note ? ` — 사유: ${x.note}` : '') + (x.duties || []).map(d => ` [${d.kind === 'report' ? '보고' : '기재'}: ${d.clause}]`).join('')));
   return lines.join('\n');
 }
 function renderFinish(r, run){
@@ -237,6 +252,9 @@ function renderFinish(r, run){
   c.appendChild(el('h2', '', '🏁 안내를 마쳤습니다'));
   c.appendChild(el('div', 'big', `확인 ${run.results.length - skips.length}건` + (skips.length ? ` · 예외 ${skips.length}건` : '')));
   if(skips.length){ const ul = el('ul', 'docs'); skips.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.note}`))); c.appendChild(ul); }
+  const duties = run.results.flatMap(x => x.duties || []);
+  if(duties.length){ const d = el('div', 'duty'); d.appendChild(el('b', '', `규칙상 보고·기재 의무 ${duties.length}건 — 빠뜨리지 않았는지 확인`));
+    const ul = el('ul', 'duty-sum'); duties.forEach(x => ul.appendChild(el('li', '', `${x.kind === 'report' ? '📘' : '📝'} ${x.label} (${x.clause})`))); d.appendChild(ul); c.appendChild(d); }
   const copy = btn('📋 결과 복사 (근무일지용)', 'primary block', async () => {
     const text = summaryText(r, run);
     try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }

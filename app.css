@@ -115,3 +115,8 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 3px}
 .sitem .ops .btn{min-height:42px;font-size:14.5px;padding:6px 12px}
 .chg{display:flex;gap:6px;margin-top:8px}.chg input{flex:1;min-height:44px;border:1px solid #c5ced9;border-radius:10px;padding:0 8px;font:inherit}
 .muted{color:var(--muted)}
+/* 규칙상 보고·근무일지 기재 의무 (파란색) */
+.duty{margin-top:8px;border-left:5px solid #1a56db;background:#e8f0fe;color:#0b3d91;border-radius:10px;padding:8px 10px;font-size:14.5px;white-space:normal}
+.duty b{color:#0b3d91}.duty .dl{font-size:12.5px;color:#3a5680}
+.duty small{display:block;color:#3a5680;font-size:12.5px;margin-top:3px;line-height:1.45}
+.duty-sum{margin:6px 0 0;padding-left:20px;font-size:13.5px}
