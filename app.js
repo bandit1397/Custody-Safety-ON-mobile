@@ -60,7 +60,8 @@ function flow(p, answers){
       const goto = st.goto ? {p: st.goto.p, a: Object.fromEntries(Object.entries(st.goto.a || {}).map(([k, v]) => [k, str(v)])), label: PROCS[st.goto.p].title} : null;
       const schedule = st.schedule ? {reason: st.schedule, label: REASONS[st.schedule].label} : null;
       steps.push({group: sec.title || '', text: st.text, how: st.how || '', level: st.level || 'required', docs: st.docs || [],
-        basis: basisList(stepIds(st)).concat(customList(`${p}.${si + 1}.${ti + 1}`)), duties: dutyList(st), links, goto, schedule});
+        basis: basisList(stepIds(st)).concat(customList(`${p}.${si + 1}.${ti + 1}`)), duties: dutyList(st), links, goto, schedule,
+        id: st.id || '', checks: st.checks || [], pick: st.pick || null, logline: st.logline || '', refs: st.refs || []});
     });
   });
   return {title: proc.title, intro, steps};
@@ -82,10 +83,10 @@ function search(q, limit = 6){
   const ts = terms(q); if(!ts.length) return [];
   const docs = [];
   for(const [k, p] of Object.entries(PROCS)) for(const sec of p.sections) for(const st of sec.steps)
-    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st)});
+    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st), extra: (st.checks || []).map(c => c.text).join(' ')});
   for(const [id, b] of Object.entries(D.basis)) docs.push({source: `${b.layer} › ${b.title}`, text: `${b.article} — ${b.summary}`, how: '', docs: [], basis: [id]});
   for(const c of D.custom || []) docs.push({source: `${c.layer}(${c.status}) › ${c.title}`, text: `${c.article || ''} ${c.summary}`.trim(), how: c.source || '', docs: [], basis: []});
-  return docs.map(d => { const hay = `${d.source} ${d.text} ${d.how} ${d.docs.join(' ')}`; return [ts.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0), d]; })
+  return docs.map(d => { const hay = `${d.source} ${d.text} ${d.how} ${d.docs.join(' ')} ${d.extra || ''}`; return [ts.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0), d]; })
     .filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => ({...x[1], basis: basisList(x[1].basis)}));
 }
 
@@ -308,6 +309,27 @@ function renderRun(){
   c.appendChild(el('div', 'lv-' + s.level, s.level === 'required' ? '● 필수' : '○ 권고'));
   c.appendChild(el('h2', 'stext', s.text));
   if(s.docs.length) c.appendChild(docsList(s.docs));
+  const keep = () => { NAV = {...NAV, run}; history.replaceState(NAV, ''); };   // 체크·선택은 단계 이동 없이 기억
+  run.ck = run.ck || []; run.pk = run.pk || '';
+  if(s.pick){
+    const pw = el('div', 'pick'); pw.appendChild(el('span', 'pl', s.pick.label));
+    s.pick.options.forEach(o => { const b = el('button', 'pb' + (run.pk === o ? ' on' : ''), o); b.type = 'button';
+      b.onclick = () => { run.pk = run.pk === o ? '' : o; keep(); pw.querySelectorAll('.pb').forEach(x => x.classList.toggle('on', x.textContent === run.pk)); };
+      pw.appendChild(b); });
+    c.appendChild(pw);
+  }
+  if(s.checks.length){
+    const ul = el('div', 'checks');
+    s.checks.forEach((k, j) => {
+      const row = el('button', 'ck' + (run.ck[j] ? ' on' : '') + (run.warned && !run.ck[j] && !k.cond ? ' miss' : '')); row.type = 'button';
+      row.appendChild(el('span', 'bx', run.ck[j] ? '✓' : ''));
+      const t = el('span', 'tx'); if(k.cond) t.appendChild(el('span', 'cond', k.cond)); t.appendChild(document.createTextNode(k.text)); row.appendChild(t);
+      row.onclick = () => { run.ck[j] = !run.ck[j]; keep(); row.classList.toggle('on', !!run.ck[j]); row.classList.remove('miss'); row.firstChild.textContent = run.ck[j] ? '✓' : ''; };
+      ul.appendChild(row);
+    });
+    c.appendChild(ul);
+    if(s.checks.some(k => k.cond)) c.appendChild(el('div', 'small', '회색 꼬리표는 그 경우에만 하는 일입니다.'));
+  }
   if(s.how) c.appendChild(el('div', 'how', '💡 ' + s.how));
   dutyBoxes(c, s.duties);
   if(s.links.length || s.schedule || s.goto){
@@ -317,11 +339,17 @@ function renderRun(){
     if(s.goto) acts.appendChild(btn('↪ ' + s.goto.label + ' 하러 가기', 'act go', () => startRun(s.goto.p, s.goto.a, true)));
     c.appendChild(acts);
   }
+  if(s.refs.length){ const rb = el('div', 'refs'); const box = el('div');
+    s.refs.forEach(r => { const chip = el('button', 'ref', `📘 ${r.doc} ${r.where}`); chip.type = 'button';
+      chip.onclick = () => { const on = !chip.classList.contains('on'); rb.querySelectorAll('.ref').forEach(x => x.classList.remove('on')); box.innerHTML = '';
+        if(on){ chip.classList.add('on'); const w = el('div', 'orig'); w.appendChild(el('p', '', r.text)); w.appendChild(el('div', 'src', `${r.doc} ${r.where} · 관서 자료 (이 PC 에만 있음)`)); box.appendChild(w); } };
+      rb.appendChild(chip); });
+    c.appendChild(rb); c.appendChild(box); }
   basisLine(c, s.basis);
   const ex = el('div', 'except'); ex.hidden = true;
   const inp = el('input'); inp.placeholder = s.level === 'required' ? '필수 단계 — 못 한 이유' : '하지 않은 이유';
   const save = () => { const v = inp.value.trim(); if(!v){ inp.focus(); return; }
-    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v, duties: s.duties}); nr.i++;
+    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v, duties: s.duties}); nr.i++; nr.ck = []; nr.pk = ''; nr.warned = false;
     if(s.level === 'required') toast('⚠️ 필수 단계를 예외로 넘겼습니다. 책임자 보고·사유 기록', true);
     go({run: nr}); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); save(); } };
@@ -330,13 +358,25 @@ function renderRun(){
   bar.hidden = false;
   bar.appendChild(btn('◀ 이전', '', back));
   bar.appendChild(btn('⏭ 예외', 'warn', () => { ex.hidden = !ex.hidden; if(!ex.hidden){ inp.focus(); ex.scrollIntoView({block: 'center'}); } }));
-  bar.appendChild(btn('✅ 확인', 'primary wide', () => { const nr = clone(run); nr.results.push({text: s.text, state: 'done', duties: s.duties}); nr.i++; go({run: nr}); }));
+  bar.appendChild(btn('✅ 확인', 'primary wide', () => {
+    const miss = s.checks.filter((k, j) => !k.cond && !run.ck[j]);
+    if(miss.length && !run.warned){ run.warned = true; keep(); c.querySelectorAll('.ck').forEach((r, j) => { if(!s.checks[j].cond && !run.ck[j]) r.classList.add('miss'); });
+      toast(`체크하지 않은 항목 ${miss.length}개 — 했으면 체크, 넘어가려면 한 번 더 누르세요`, true); return; }
+    const nr = clone(run);
+    nr.results.push({text: s.text, state: 'done', duties: s.duties, pick: run.pk, logline: s.logline ? s.logline.replace('{pick}', run.pk || '○○') : '',
+      miss: miss.map(k => k.text)});
+    nr.i++; nr.ck = []; nr.pk = ''; nr.warned = false; go({run: nr}); }));
 }
 function summaryText(r, run){
   const lines = [`[${r.title}] ${localIso(new Date()).replace('T', ' ')}`];
   if(run.picked.length) lines.push('구분: ' + run.picked.join(' / '));
-  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.note ? ` — 사유: ${x.note}` : '') + (x.duties || []).map(d => ` [${d.kind === 'report' ? '보고' : '기재'}: ${d.clause}]`).join('')));
+  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.pick ? ` (${x.pick})` : '') + (x.note ? ` — 사유: ${x.note}` : '')
+    + ((x.miss || []).length ? ` — 체크 안 함: ${x.miss.join(', ')}` : '') + (x.duties || []).map(d => ` [${d.kind === 'report' ? '보고' : '기재'}: ${d.clause}]`).join('')));
   return lines.join('\n');
+}
+/* 근무일지 문구 — 단계의 logline 을 차례로 (예외는 사유와 함께) */
+function logText(run){
+  return run.results.map(x => x.state === 'skip' ? `[예외] ${x.text} — 사유: ${x.note}` : (x.logline || '')).filter(Boolean).join('\n');
 }
 function renderFinish(r, run){
   head(r.title, '완료'); setProgress(1);
@@ -348,11 +388,18 @@ function renderFinish(r, run){
   const duties = run.results.flatMap(x => x.duties || []);
   if(duties.length){ const d = el('div', 'duty'); d.appendChild(el('b', '', `규칙상 보고·기재 의무 ${duties.length}건 — 빠뜨리지 않았는지 확인`));
     const ul = el('ul', 'duty-sum'); duties.forEach(x => ul.appendChild(el('li', '', `${x.kind === 'report' ? '📘' : '📝'} ${x.label} (${x.clause})`))); d.appendChild(ul); c.appendChild(d); }
-  const copy = btn('📋 결과 복사 (근무일지용)', 'primary block', async () => {
-    const text = summaryText(r, run);
+  const copyBtn = (label, cls, make) => btn(label, cls, async () => {
+    const text = make();
     try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }
     catch(e){ const ta = el('textarea'); ta.value = text; ta.rows = 8; c.appendChild(ta); ta.select(); toast('길게 눌러 복사하세요'); } });
-  c.appendChild(copy); view.appendChild(c);
+  const lt = logText(run), missed = run.results.filter(x => (x.miss || []).length);
+  if(missed.length){ const d = el('div', 'duty red'); d.appendChild(el('b', '', `체크하지 않고 넘긴 단계 ${missed.length}곳`));
+    const ul = el('ul', 'duty-sum'); missed.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.miss.join(', ')}`))); d.appendChild(ul); c.appendChild(d); }
+  if(lt){ c.appendChild(el('h3', 'glabel', '근무일지 문구 (○○ 부분은 실제 일지에서 채우세요)')); c.appendChild(el('div', 'logbox', lt));
+    c.appendChild(copyBtn('📋 근무일지 문구 복사', 'primary block', () => lt));
+    c.appendChild(copyBtn('체크 결과 복사', 'block', () => summaryText(r, run))); }
+  else c.appendChild(copyBtn('📋 결과 복사 (근무일지용)', 'primary block', () => summaryText(r, run)));
+  view.appendChild(c);
   bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
   if(run.parent) bar.appendChild(btn(`↩ ${flow(run.parent.p, run.parent.answers).title}(으)로`, 'go wide', () => go({run: run.parent})));
   bar.appendChild(btn('🏠 처음으로', run.parent ? '' : 'primary wide', () => go({tab: 'home', run: null})));
@@ -514,6 +561,8 @@ function renderInfo(){
     ${D.server ? '출감 일정은 이 PC 프로그램(instance 폴더)에만 저장되며 외부로 보내지 않습니다.' : '출감 일정은 이 휴대폰 브라우저에만 저장되며 서버로 보내지 않습니다.'} 실명 대신 가명·호실을 쓰세요.<br>
     응급 증상별 안내는 앱 안의 <a href="${D.manual.url}">유치인 응급대응 매뉴얼</a>을 사용합니다.</div>`;
   v.appendChild(about);
+  if(D.office){ const o = el('div', 'card'); o.appendChild(el('h2', '', '📘 관서 자료 적용됨'));
+    o.appendChild(el('div', 'small', `${D.office.docs.join(' · ')} — 단계에 보라색 📘 칩으로 표시됩니다. 이 PC 에만 있는 자료이며 휴대폰 앱에는 들어가지 않습니다.`)); v.appendChild(o); }
   if(D.server){
     const m = el('div', 'card'); m.appendChild(el('h2', '', '관서 매뉴얼 · 근거 검증'));
     const acts = el('div', 'acts');

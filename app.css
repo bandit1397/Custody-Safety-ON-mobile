@@ -142,3 +142,19 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .orig p.hit{background:#fff3c4;border-left:3px solid #e0a800;padding:3px 7px;font-weight:600}
 .orig .src{font-size:11.5px;color:#6b7280;margin-top:4px}
 .faq{display:flex;flex-direction:column;gap:6px;margin-top:6px}.faq .btn{text-align:left;font-size:14px;padding:9px 12px}
+/* 체크리스트 단계 — 한 단계 안의 할 일 */
+.checks{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.ck{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;min-height:44px;padding:9px 10px;border:1px solid #c9d3df;border-radius:10px;background:#fff;color:var(--ink);font-size:15px;line-height:1.45;cursor:pointer;white-space:normal}
+.ck .bx{flex:none;width:22px;height:22px;border:2px solid #98a6b6;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;margin-top:1px}
+.ck.on{background:var(--soft-green);border-color:#a8d8bb}.ck.on .bx{background:var(--green);border-color:var(--green)}
+.ck.miss{border-color:var(--red);background:#fff6f5}
+.ck .cond{display:inline-block;font-size:12px;background:#eef1f4;color:#4b5a6b;border-radius:6px;padding:0 6px;margin-right:6px;font-weight:700}
+.pick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.pick .pl{font-size:13px;color:var(--muted);font-weight:700;margin-right:2px}
+.pick .pb{min-height:40px;padding:6px 14px;border-radius:99px;border:1px solid #b7c6dc;background:#fff;color:var(--navy);font-weight:700;cursor:pointer}
+.pick .pb.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.refs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.ref{font-size:12px;border:1px solid #c9b2e6;background:#fff;color:#6b3fa0;border-radius:999px;padding:1px 9px;cursor:pointer;font-weight:600}
+.ref.on{background:#6b3fa0;color:#fff}
+.logbox{white-space:pre-wrap;font-family:Consolas,"Malgun Gothic",monospace;font-size:14px;background:#fffdf3;border:1px solid #eadfb8;border-radius:10px;padding:10px 12px;line-height:1.6}
+.duty.red{border-left-color:var(--red);background:var(--soft-red);color:#8a1f15}.duty.red b{color:#8a1f15}
