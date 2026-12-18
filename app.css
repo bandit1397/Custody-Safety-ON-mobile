@@ -165,3 +165,7 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .tile.lead .tt{font-size:16.5px;font-weight:700}
 .tile.lead .ts{font-size:12.5px;color:var(--muted);font-weight:400}
 @media (min-width:360px){ .grid{grid-template-columns:repeat(3,1fr);gap:8px} .tile{min-height:78px;padding:8px 4px} .tile .tt{font-size:13.5px} }
+/* 법령 탭 */
+.card.law{padding:10px 12px}.card.law summary{font-size:15px}
+.card.law .orig{max-height:none;border:0;padding:4px 0 0}
+.lawlink{display:block;margin-top:6px;font-size:12.5px;border:1px solid #9bb7f0;background:#fff;color:#1a56db;border-radius:999px;padding:3px 10px;cursor:pointer;font-weight:600}

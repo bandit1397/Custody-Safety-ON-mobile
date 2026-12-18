@@ -107,7 +107,7 @@ function paraSearch(q, limit = 3){
   D.qa.synonyms.forEach(g => { if(g.some(w => qn.includes(w))) g.forEach(w => words.add(w)); });
   return D.qa.paras.map(p => [[...words].reduce((s, w) => s + (p.text.includes(w) ? w.length : 0), 0), p])
     .filter(x => x[0] >= 4).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => x[1])
-    .map(p => ({label: p.label, text: p.text, original: {paras: D.qa.paras.filter(x => x.no === p.no).map(x => x.text), hits: [p.i], source: D.qa.source}}));
+    .map(p => ({label: p.label, text: p.text, original: {paras: D.qa.paras.filter(x => x.no === p.no).map(x => x.text), hits: [p.i], source: D.qa.source, no: p.no}}));
 }
 
 /* ══════════════ 화면 — 한 화면에 한 단계, ◀ 전단계 · 🏠 홈 ══════════════
@@ -133,12 +133,20 @@ function origView(c){
   if(c.original){
     c.original.paras.forEach((p, i) => w.appendChild(el('p', c.original.hits.includes(i) ? 'hit' : '', p)));
     w.appendChild(el('div', 'src', '원문 출처: ' + c.original.source));
+    lawLink(w, c.original);
     setTimeout(() => { const h = w.querySelector('.hit'); if(h){ h.scrollIntoView({block: 'center', behavior: 'smooth'}); } }, 60);
   } else {
     w.appendChild(el('p', '', `${c.law} ${c.label} — ${c.summary}`));
     w.appendChild(el('div', 'src', c.verified ? '등록된 근거 요지' : '등록된 근거 요지 (검증 전 · 원문 미등록)'));
   }
   return w;
+}
+/* 원문 상자 → 법령 탭에서 앞뒤 조문까지 보기 */
+function lawLink(w, o){
+  if(!o || !o.no || !(D.laws || []).length) return;
+  const b = el('button', 'lawlink', '📜 법령 탭에서 전체 보기 ▸'); b.type = 'button';
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); go({tab: 'law', art: o.no, hits: o.hits || []}); };
+  w.appendChild(b);
 }
 function citeChips(li, cites){
   const box = el('div', 'qa-orig');
@@ -188,7 +196,7 @@ function dutyBoxes(parent, duties){
     head.appendChild(el('small', '', d.summary)); box.appendChild(head);
     if(o){ const w = el('div', 'orig');
       o.paras.forEach((p, i) => w.appendChild(el('p', o.hits.includes(i) ? 'hit' : '', p)));
-      w.appendChild(el('div', 'src', '원문 출처: ' + o.source)); box.appendChild(w);
+      w.appendChild(el('div', 'src', '원문 출처: ' + o.source)); lawLink(w, o); box.appendChild(w);
       box.addEventListener('toggle', () => { const h = box.open && w.querySelector('.hit'); if(h){ h.scrollIntoView({block: 'center', behavior: 'smooth'}); } }); }
     parent.appendChild(box);
   });
@@ -198,7 +206,7 @@ function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appen
 const HOME = {tab: 'home', run: null, depth: 0};
 let NAV;
 function go(patch){
-  NAV = {...NAV, prefill: '', q: '', topic: '', ...patch, depth: NAV.depth + 1};
+  NAV = {...NAV, prefill: '', q: '', topic: '', art: '', hits: [], lq: '', ...patch, depth: NAV.depth + 1};
   history.pushState(NAV, ''); render();
 }
 function back(){ if(NAV.depth > 0) history.back(); }
@@ -218,7 +226,7 @@ function render(){
   $('#back').style.visibility = NAV.depth > 0 ? 'visible' : 'hidden';
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === NAV.tab || (b.dataset.tab === 'home' && ['chat', 'search'].includes(NAV.tab))));
   view.innerHTML = ''; bar.innerHTML = ''; bar.hidden = true; setProgress(null);
-  ({home: renderHome, chat: renderRun, search: renderSearch, sched: renderSched, info: renderInfo}[NAV.tab] || renderHome)();
+  ({home: renderHome, chat: renderRun, search: renderSearch, sched: renderSched, info: renderInfo, law: renderLaw}[NAV.tab] || renderHome)();
   document.body.classList.toggle('hasbar', !bar.hidden);
   $('main').scrollTop = 0;
 }
@@ -554,6 +562,38 @@ function renderSched(){
     box.appendChild(it);
   });
   v.appendChild(box);
+}
+
+/* ══════════════ 법령 — 인터넷 없이 보는 조문 원문 ══════════════ */
+function renderLaw(){
+  head('법령', '인터넷 없이 보는 원문');
+  const books = D.laws || [];
+  const f = el('form', 'search'); const inp = el('input'); inp.placeholder = '조문 검색 예: 신체검사, 접견, 제22조'; inp.value = NAV.lq || '';
+  f.appendChild(inp); f.appendChild(el('button', '', '🔍')); view.appendChild(f);
+  const list = el('div'); view.appendChild(list);
+  const draw = () => {
+    const q = qnorm(inp.value); list.innerHTML = '';
+    books.forEach(bk => {
+      const arts = bk.articles.filter(a => !q || qnorm(a.paras.join(' ')).includes(q));
+      list.appendChild(el('h3', 'glabel', `${bk.title} · ${arts.length}개 조문` + (q ? ' (검색 결과)' : '')));
+      arts.forEach(a => {
+        const d = el('details', 'card law'); d.id = 'art-' + a.no;
+        d.appendChild(el('summary', '', a.head));
+        const w = el('div', 'orig');
+        a.paras.forEach((p, i) => { const hit = (NAV.art === a.no && (NAV.hits || []).includes(i)) || (q && qnorm(p).includes(q));
+          w.appendChild(el('p', hit ? 'hit' : '', p)); });
+        w.appendChild(el('div', 'src', bk.source));
+        d.appendChild(w); list.appendChild(d);
+        if(NAV.art === a.no || (q && arts.length <= 3)) d.open = true;
+      });
+    });
+    if(!books.length) list.appendChild(el('div', 'card', '등록된 법령 원문이 없습니다.'));
+  };
+  inp.oninput = draw;
+  f.onsubmit = e => { e.preventDefault(); NAV = {...NAV, lq: inp.value}; history.replaceState(NAV, ''); draw(); };
+  draw();
+  if(NAV.art) setTimeout(() => { const t = document.getElementById('art-' + NAV.art); const h = t && (t.querySelector('.hit') || t);
+    if(h) h.scrollIntoView({block: 'center'}); }, 50);
 }
 
 /* ══════════════ 근거·정보 ══════════════ */
