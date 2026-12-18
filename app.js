@@ -247,10 +247,13 @@ function renderHome(){
   D.menu.forEach(g => {
     view.appendChild(el('h3', 'glabel', g.group));
     const grid = el('div', 'grid');
-    g.items.forEach(k => {
-      const t = el('button', 'tile' + (URGENT.has(k) ? ' urgent' : '')); t.type = 'button';
+    g.items.forEach((k, i) => {
+      const lead = g.lead && i === 0;          // 묶음의 첫 절차를 넓은 타일로 (예: 최초 입감)
+      const t = el('button', 'tile' + (URGENT.has(k) ? ' urgent' : '') + (lead ? ' lead' : '')); t.type = 'button';
       t.appendChild(el('span', 'ic', PROCS[k].icon || '📋'));
-      t.appendChild(el('span', 'tt', PROCS[k].title.replace(/ ?(절차|시 조치 절차)$/, '')));
+      const name = PROCS[k].title.replace(/ \(.*\)$/, '').replace(/ ?(절차|시 조치 절차)$/, '');
+      if(lead){ const w = el('span', 'tw'); w.appendChild(el('span', 'tt', name)); if(g.lead.sub) w.appendChild(el('span', 'ts', g.lead.sub)); t.appendChild(w); }
+      else t.appendChild(el('span', 'tt', name));
       t.onclick = () => startRun(k, {});
       grid.appendChild(t);
     });

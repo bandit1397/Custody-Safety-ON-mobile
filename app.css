@@ -158,3 +158,10 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .ref.on{background:#6b3fa0;color:#fff}
 .logbox{white-space:pre-wrap;font-family:Consolas,"Malgun Gothic",monospace;font-size:14px;background:#fffdf3;border:1px solid #eadfb8;border-radius:10px;padding:10px 12px;line-height:1.6}
 .duty.red{border-left-color:var(--red);background:var(--soft-red);color:#8a1f15}.duty.red b{color:#8a1f15}
+/* 홈 — 묶음의 첫 절차(최초 입감)를 넓은 타일로 */
+.tile.lead{grid-column:1/-1;flex-direction:row;justify-content:flex-start;gap:12px;padding:12px 16px;min-height:72px;border:2px solid #1f5aa6;text-align:left}
+.tile.lead .ic{font-size:30px}
+.tile.lead .tw{display:flex;flex-direction:column;gap:2px}
+.tile.lead .tt{font-size:16.5px;font-weight:700}
+.tile.lead .ts{font-size:12.5px;color:var(--muted);font-weight:400}
+@media (min-width:360px){ .grid{grid-template-columns:repeat(3,1fr);gap:8px} .tile{min-height:78px;padding:8px 4px} .tile .tt{font-size:13.5px} }
