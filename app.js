@@ -480,7 +480,10 @@ function renderRun(){
     s.checks.forEach((k, j) => {
       const row = el('button', 'ck' + (cur.ck[j] ? ' on' : '') + (cur.warned && !cur.ck[j] && !k.cond ? ' miss' : '')); row.type = 'button';
       row.appendChild(el('span', 'bx', cur.ck[j] ? '✓' : ''));
-      const t = el('span', 'tx'); if(k.cond) t.appendChild(el('span', 'cond', k.cond)); t.appendChild(document.createTextNode(k.text)); row.appendChild(t);
+      const t = el('span', 'tx'); if(k.cond) t.appendChild(el('span', 'cond', k.cond)); const h = k.hl ? k.text.indexOf(k.hl) : -1;   // 파란색으로 보일 말
+      if(h < 0) t.appendChild(document.createTextNode(k.text));
+      else { t.appendChild(document.createTextNode(k.text.slice(0, h))); t.appendChild(el('b', 'hl', k.hl)); t.appendChild(document.createTextNode(k.text.slice(h + k.hl.length))); }
+      row.appendChild(t);
       row.onclick = () => { cur.ck[j] = !cur.ck[j]; keep(); row.classList.toggle('on', !!cur.ck[j]); row.classList.remove('miss'); row.firstChild.textContent = cur.ck[j] ? '✓' : ''; };
       if(!k.more){ ul.appendChild(row); return; }
       const w = el('div', 'ckw'), d = el('div', 'ckd'), id = 'ckd' + j, m = el('button', 'ckm'); m.type = 'button'; d.id = id;   // 세부사항 펼치기
