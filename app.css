@@ -17,7 +17,18 @@ button{font:inherit}
 .ttl span{font-size:12.5px;opacity:.85}
 .progress{height:5px;background:rgba(255,255,255,.2)}.progress div{height:100%;background:#4cd18a;width:0;transition:width .2s}
 .alertbar{display:block;background:var(--soft-amber);color:var(--ink);text-decoration:none;font-size:13.5px;padding:8px 14px;border-bottom:1px solid #f1c27d}
-.alertbar.red{background:var(--soft-red);border-color:#f1b8b2}
+.alertbar[hidden],.cform [hidden]{display:none}
+/* 만기 알림 — 빨강: 지금 / 노랑: 하루 전·오늘 / 파랑: 2일 전 / 초록: 임박한 것 없음 */
+.alertbar.red{background:#b3261e;color:#fff;border-color:#8a1f15}.alertbar.amber{background:#ffc933;color:#2b1d00;border-color:#d99a00}
+.alertbar.blue{background:#cfe0f7;color:#0f3470;border-color:#9bbbe6}.alertbar.calm{background:#e8f5ee;color:#14663a;border-color:#bfe0cd}
+.alertbar.big{padding:10px 14px 12px;border-bottom-width:3px}.alertbar.big>span{display:block}
+.alertbar .atag{width:max-content;border-radius:6px;padding:1px 10px;font-size:15px;font-weight:700;background:#fff;color:#b3261e}.alertbar.amber .atag{background:#2b1d00;color:#ffc933}
+.alertbar .atop,.alertbar.big>.atop{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}.atop .awho{flex:1 0 auto;font-size:15px}.atop .time{font-size:15px;font-weight:700}
+.big .atop .awho,.big .atop .time{font-size:24px;line-height:1.35;font-weight:800}.big .what{font-size:16px;font-weight:600}
+.big .todo{margin-top:6px;border-radius:8px;padding:6px 10px;font-size:15px;font-weight:700;background:#fff;color:#1b2430}
+.alertbar,.sitem{word-break:keep-all}.sitem>b{display:block;font-size:17px;margin-top:3px}
+.arow{margin-top:6px;border-radius:8px;padding:5px 10px;font-size:14px;background:#fff;color:var(--ink);border-left:7px solid #d99a00}.arow.red{border-color:#ff6a5e}.arow.blue{border-color:var(--blue)}.arow b{margin-right:8px}
+.alertbar .more{font-size:13.5px;font-weight:700}.big>.more{margin-top:6px}
 
 main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 16px}
 .draft{font-size:11.5px;color:var(--muted);text-align:center;margin-top:18px}
@@ -115,6 +126,13 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 3px}
 .sitem .ops .btn{min-height:42px;font-size:14.5px;padding:6px 12px}
 .chg{display:flex;gap:6px;margin-top:8px}.chg input{flex:1;min-height:44px;border:1px solid #c5ced9;border-radius:10px;padding:0 8px;font:inherit}
 .muted{color:var(--muted)}
+/* 유치인 만기 자동 계산 */
+.fold2>summary{cursor:pointer;font-weight:700;color:var(--navy);min-height:30px;font-size:16px}.fold2 .card{border:0;padding:0;margin:8px 0 0;box-shadow:none}.fold2 .cform h2{display:none}
+.cform{white-space:normal}.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}.seg .btn{font-size:15px;padding:8px 6px}
+.ccase{border-left:6px solid #b9c6d6;background:#f5f7fa;border-radius:10px;padding:8px 12px;margin-top:8px;font-size:14.5px}.ccase b{display:block;font-size:19px;line-height:1.4}.ccase small{color:#445;font-size:13.5px}
+.ccase.on{border-color:var(--green);background:#e8f5ee}.ccase.on span{color:#14663a;font-weight:700}
+.cbad,.cyel{border-left:6px solid var(--red);background:var(--soft-red);color:#8a1f15;font-weight:700;border-radius:10px;padding:8px 12px;margin-top:8px;font-size:15px}
+.cyel{border-color:#d9a400;background:#fff8d6;color:var(--ink);font-weight:600}.cform>.btn,.cyel>.btn{margin-top:10px}
 /* 규칙상 보고·근무일지 기재 의무 (파란색) */
 .duty{margin-top:8px;border-left:5px solid #1a56db;background:#e8f0fe;color:#0b3d91;border-radius:10px;padding:8px 10px;font-size:14.5px;white-space:normal}
 .duty b{color:#0b3d91}.duty .dl{font-size:12.5px;color:#3a5680}
