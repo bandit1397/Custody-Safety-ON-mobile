@@ -390,7 +390,11 @@ function summaryText(r, run){
 }
 /* 근무일지 문구 — 단계의 logline 을 차례로 (예외는 사유와 함께) */
 function logText(run){
-  return run.results.map(x => x.state === 'skip' ? `[예외] ${x.text} — 사유: ${x.note}` : (x.logline || '')).filter(Boolean).join('\n');
+  return run.results.map(x => {
+    if(x.state === 'skip') return `[예외] ${x.text} — 사유: ${x.note}`;
+    const miss = (x.miss || []).length ? `[확인 필요] ${x.text} — 체크 안 함: ${x.miss.join(', ')}` : '';   // 안 한 일이 한 것으로 적히지 않게
+    return [x.logline, miss].filter(Boolean).join('\n');
+  }).filter(Boolean).join('\n');
 }
 function renderFinish(r, run){
   head(r.title, '완료'); setProgress(1);
@@ -409,7 +413,7 @@ function renderFinish(r, run){
   const lt = logText(run), missed = run.results.filter(x => (x.miss || []).length);
   if(missed.length){ const d = el('div', 'duty red'); d.appendChild(el('b', '', `체크하지 않고 넘긴 단계 ${missed.length}곳`));
     const ul = el('ul', 'duty-sum'); missed.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.miss.join(', ')}`))); d.appendChild(ul); c.appendChild(d); }
-  if(lt){ c.appendChild(el('h3', 'glabel', '근무일지 문구 (○○ 부분은 실제 일지에서 채우세요)')); c.appendChild(el('div', 'logbox', lt));
+  if(lt){ c.appendChild(el('h3', 'glabel', '근무일지 문구 (○○ 는 채우고, 실제와 다른 문구는 고쳐 쓰세요)')); c.appendChild(el('div', 'logbox', lt));
     c.appendChild(copyBtn('📋 근무일지 문구 복사', 'primary block', () => lt));
     c.appendChild(copyBtn('체크 결과 복사', 'block', () => summaryText(r, run))); }
   else c.appendChild(copyBtn('📋 결과 복사 (근무일지용)', 'primary block', () => summaryText(r, run)));
