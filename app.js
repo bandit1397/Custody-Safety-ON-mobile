@@ -62,7 +62,7 @@ function flow(p, answers){
       const schedule = st.schedule ? {reason: st.schedule, label: REASONS[st.schedule].label} : null;
       steps.push({group: sec.title || '', text: st.text, how: st.how || '', level: st.level || 'required', docs: st.docs || [],
         basis: basisList(stepIds(st)).concat(customList(`${p}.${si + 1}.${ti + 1}`)), duties: dutyList(st), links, goto, schedule,
-        id: st.id || '', checks: st.checks || [], pick: st.pick || null, logline: st.logline || '', refs: st.refs || []});
+        id: st.id || '', checks: st.checks || [], pick: st.pick || null, logline: st.logline || '', refs: st.refs || [], boxes: st.boxes || []});
     });
   });
   return {title: proc.title, intro, steps};
@@ -278,6 +278,15 @@ function faqList(title){
   const w = el('div', 'faq'); faq.forEach(t => w.appendChild(btn('💬 ' + t.q, '', () => go({tab: 'search', q: t.q, topic: t.id})))); view.appendChild(w);
 }
 
+/* 가능(초록)·불가(빨강)·관서 확인 전(노랑) 상자 */
+const BOX = {ok: ['✅', '규칙상 가능'], no: ['⛔', '받거나 허가하지 않음'], ask: ['🟡', '관서 확인 전 — 아직 정해진 기준이 아님']};
+function ruleBox(b){
+  const w = el('div', 'rbox ' + b.kind); w.appendChild(el('b', '', `${BOX[b.kind][0]} ${b.title || BOX[b.kind][1]}`));
+  const ul = el('ul'); b.items.forEach(t => ul.appendChild(el('li', '', t))); w.appendChild(ul); return w;
+}
+const askItems = () => Object.entries(PROCS).map(([p, x]) => ({p, title: x.title,
+  items: x.sections.flatMap(s => s.steps).flatMap(s => s.boxes || []).filter(b => b.kind === 'ask').flatMap(b => b.items)})).filter(x => x.items.length);
+
 /* ── 절차 진행 ── */
 function renderRun(){
   const run = NAV.run; if(!run){ NAV = {...NAV, tab: 'home'}; return renderHome(); }
@@ -344,6 +353,7 @@ function renderRun(){
     c.appendChild(ul);
     if(s.checks.some(k => k.cond)) c.appendChild(el('div', 'small', '회색 꼬리표는 그 경우에만 하는 일입니다.'));
   }
+  s.boxes.forEach(b => c.appendChild(ruleBox(b)));
   if(s.how) c.appendChild(el('div', 'how', '💡 ' + s.how));
   dutyBoxes(c, s.duties);
   if(s.links.length || s.schedule || s.goto){
@@ -663,6 +673,16 @@ function renderInfo(){
     m.appendChild(acts);
     if((D.custom || []).length) m.appendChild(el('div', 'small', `등록된 관서 매뉴얼 ${D.custom.length}건 — 해당 단계 근거와 검색에 함께 나옵니다.`));
     v.appendChild(m);
+  }
+  const asks = askItems();
+  if(asks.length){
+    const c = el('div', 'card'); c.appendChild(el('h2', '', `🟡 관서에서 확인할 것 ${asks.reduce((n, x) => n + x.items.length, 0)}가지`));
+    asks.forEach(x => c.appendChild(ruleBox({kind: 'ask', title: x.title, items: x.items})));
+    c.appendChild(btn('📋 확인 목록 복사', 'block', async () => {
+      const text = asks.map(x => `[${x.title}]\n` + x.items.map(t => `□ ${t} → `).join('\n')).join('\n\n');
+      try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }
+      catch(e){ const ta = el('textarea'); ta.value = text; ta.rows = 8; c.appendChild(ta); ta.select(); toast('길게 눌러 복사하세요'); } }));
+    v.appendChild(c);
   }
   const list = el('div', 'card'); list.appendChild(el('h2', '', '법령·규칙 근거'));
   Object.values(D.basis).forEach(b => { const d = el('details'); const s = el('summary', '', `${b.title} ${b.article}`);

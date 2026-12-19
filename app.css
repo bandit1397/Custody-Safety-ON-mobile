@@ -174,3 +174,10 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .lawtabs button.on{background:#1a56db;border-color:#1a56db;color:#fff;font-weight:700}
 .lawgrp{margin:8px 0}.lawgrp>summary{font-weight:700;font-size:14.5px;padding:9px 4px;cursor:pointer}
 .bas button{font:inherit;color:#1a56db;background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;text-align:left}
+
+/* 가능·불가·관서 확인 전 상자 */
+.rbox{margin-top:10px;border-radius:10px;border-left:6px solid;padding:9px 12px;font-size:15px}
+.rbox b{display:block;font-size:15.5px}.rbox ul{margin:4px 0 0;padding-left:18px}.rbox li{margin:3px 0}
+.rbox.ok{background:var(--soft-green);border-color:var(--green)}.rbox.ok b{color:#14663a}
+.rbox.no{background:var(--soft-red);border-color:var(--red)}.rbox.no b{color:#8a1f15}
+.rbox.ask{background:#fff8d6;border-color:#d9a400}.rbox.ask b{color:#6b5000}

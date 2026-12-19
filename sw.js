@@ -1,5 +1,5 @@
 /* 오프라인 캐시 — tools/build_mobile.py 가 CACHE·FILES 를 자동으로 채웁니다. */
-const CACHE = 'cso-91b39aaee4';
+const CACHE = 'cso-976d7c64ce';
 const FILES = ['./', 'app.css', 'app.js', 'data.js', 'icon.svg', 'index.html', 'laws.js', 'manifest.webmanifest', 'manual/css/app.css', 'manual/icons/icon-192.png', 'manual/icons/icon-512.png', 'manual/icons/icon.svg', 'manual/index.html', 'manual/js/app.js', 'manual/js/data.js', 'manual/manifest.webmanifest'];
 
 self.addEventListener('install', e => {
