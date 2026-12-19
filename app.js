@@ -282,7 +282,7 @@ function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appen
 const HOME = {tab: 'home', run: null, depth: 0};
 let NAV;
 function go(patch){
-  NAV = {...NAV, prefill: '', edit: '', q: '', topic: '', law: '', art: '', hits: [], lq: '', ...patch, depth: NAV.depth + 1};
+  NAV = {...NAV, prefill: '', edit: '', who: '', q: '', topic: '', law: '', art: '', hits: [], lq: '', ...patch, depth: NAV.depth + 1};
   history.pushState(NAV, ''); render();
 }
 function back(){ if(NAV.depth > 0) history.back(); }
@@ -290,7 +290,6 @@ window.addEventListener('popstate', e => { NAV = (e.state && e.state.tab) ? e.st
 $('#back').onclick = back;
 $('#home').onclick = () => { if(NAV.tab !== 'home') go({tab: 'home'}); };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if(NAV.tab !== b.dataset.tab) go({tab: b.dataset.tab}); });
-$('#alertBar').onclick = e => { e.preventDefault(); if(NAV.tab !== 'sched') go({tab: 'sched'}); };
 
 function startRun(p, answers, child){
   go({tab: 'chat', run: {p, answers: {...answers}, picked: [], results: [], i: -1, parent: child ? NAV.run : null}});
@@ -718,37 +717,68 @@ function todoOf(s){
 }
 const alertRank = s => s.reason === 'release_now' ? 0 : s.level === 'red' ? 1 : s.level === 'amber' ? 2 : 3;
 const leftOf = s => s.level === 'blue' ? '2일 전' : s.left;
-/* 맨 위 알림 — 첫 화면에서는 가장 급한 사람을 크게, 다른 화면에서는 한 줄로 */
+/* 접어 둔 알림 — 접을 때 보이던 것만 기억. 새 알림이 생기거나 단계가 바뀌면 다시 펼쳐짐 */
+const alertKey = s => `${s.id}:${s.reason}:${leftOf(s).split(' — ')[0]}:${s.due}`;
+const alertFold = {
+  get(){ try { return JSON.parse(sessionStorage.getItem('cso.alertfold')) || []; } catch(e){ return []; } },
+  set(keys){ try { sessionStorage.setItem('cso.alertfold', JSON.stringify(keys)); } catch(e){ /* 저장 못 하면 펼친 채로 */ } },
+};
+/* 맨 위 알림 — 첫 화면에서는 가장 급한 사람을 크게(접을 수 있음), 다른 화면에서는 한 줄로 */
 function refreshAlerts(){
   const all = annotated().filter(s => s.status === 'planned'), items = all.filter(s => s.alert).sort((a, b) => alertRank(a) - alertRank(b));
-  const bar = $('#alertBar'), cnt = $('#cnt'), big = NAV.tab === 'home';
+  const bar = $('#alertBar'), cnt = $('#cnt'), home = NAV.tab === 'home', kept = alertFold.get();
+  const big = home && !items.every(s => kept.includes(alertKey(s)));
   cnt.hidden = !items.length; cnt.textContent = items.length;
   document.title = items.length ? `${items[0].level === 'red' ? '⛔' : '⏰'} 출감 알림 ${items.length}건 — 유치안심ON` : '유치안심ON 절차 안내';
-  bar.replaceChildren(); bar.hidden = !items.length && !(all.length && NAV.tab === 'home');
+  bar.replaceChildren(); bar.hidden = !items.length && !(all.length && home);
   if(bar.hidden) return;
-  if(!items.length){ bar.className = 'alertbar calm'; bar.textContent = `✅ 임박한 일정 없음 · 다음: ${all[0].person} ${fmtWhen(new Date(all[0].due))}`; return; }
-  const s = items[0], rest = items.length - 1, cut = leftOf(s).split(' — '), short = x => x.label.replace(/ \(.*\)$/, ''), time = x => leftOf(x).split(' — ').pop().replace('⛔ ', ''), top = el('span', 'atop');
-  bar.className = `alertbar ${s.level} ${big ? 'big' : 'slim'}`;
-  if(big && cut[1]) bar.appendChild(el('span', 'atag', cut[0]));
+  const open = (cls, who) => { const b = el('button', cls); b.type = 'button'; b.onclick = () => { if(NAV.tab !== 'sched' || (NAV.who || '') !== who) go({tab: 'sched', who}); }; return b; };
+  if(!items.length){ bar.className = 'alertbar calm'; const b = open('amain', ''); b.textContent = `✅ 임박한 일정 없음 · 다음: ${all[0].person} ${fmtWhen(new Date(all[0].due))}`; bar.appendChild(b); return; }
+  const s = items[0], rest = items.length - 1, cut = leftOf(s).split(' — '), short = x => x.label.replace(/ \(.*\)$/, ''), time = x => leftOf(x).split(' — ').pop().replace('⛔ ', '');
+  const main = open('amain', big || !rest ? s.person : ''), top = el('span', 'atop'); bar.className = `alertbar ${s.level} ${big ? 'big' : 'slim'}`;
+  const fold = btn(big ? '접기 ▴' : '펼치기 ▾', 'afold', () => { alertFold.set(big ? items.map(alertKey) : []); refreshAlerts(); $('#alertBar .afold').focus(); });
+  fold.setAttribute('aria-expanded', big); fold.setAttribute('aria-label', '출감 알림 ' + (big ? '접기' : '펼치기'));
+  if(big){ const h = el('div', 'ahead'); h.appendChild(el('span', cut[1] ? 'atag' : '', cut[1] ? cut[0] : '')); h.appendChild(fold); bar.appendChild(h); }
   top.appendChild(el('b', 'awho', s.person)); top.appendChild(el('span', 'time', time(s)));
   if(!big && rest) top.appendChild(el('span', 'more', `외 ${rest}건`));
-  bar.appendChild(top);
+  main.appendChild(top); bar.appendChild(main);
+  if(!big && home) bar.appendChild(fold);
   if(big){
-    bar.appendChild(el('span', 'what', s.reason === 'release_now' ? s.label : `${short(s)} · ${fmtWhen(new Date(s.due))}`));
-    const t = todoOf(s); if(t) bar.appendChild(el('span', 'todo', '👉 ' + t));
-    items.slice(1, 3).forEach(x => { const r = el('span', 'arow ' + x.level); r.appendChild(el('b', '', x.person)); r.appendChild(el('span', '', `${short(x)} · ${time(x)}`)); bar.appendChild(r); });
-    if(rest > 2) bar.appendChild(el('span', 'more', `외 ${rest - 2}건 — 눌러서 모두 보기`));
+    main.appendChild(el('span', 'what', s.reason === 'release_now' ? s.label : `${short(s)} · ${fmtWhen(new Date(s.due))}`));
+    const t = todoOf(s); if(t) main.appendChild(el('span', 'todo', '👉 ' + t));
+    items.slice(1, 3).forEach(x => { const r = open('arow ' + x.level, x.person); r.appendChild(el('b', '', x.person)); r.appendChild(el('span', '', `${short(x)} · ${time(x)}`)); bar.appendChild(r); });
+    if(rest > 2){ const m = open('more', ''); m.textContent = `외 ${rest - 2}건 — 모두 보기 ▸`; bar.appendChild(m); }
   }
   notify(items);
 }
 function notify(items){
   if(!('Notification' in window) || Notification.permission !== 'granted') return;
   const sent = JSON.parse(localStorage.getItem('cso.notified') || '{}');
-  items.forEach(s => { const k = `${s.id}:${s.reason}:${leftOf(s).split(' — ')[0]}:${s.due}`; if(sent[k]) return; sent[k] = 1;
+  items.forEach(s => { const k = alertKey(s); if(sent[k]) return; sent[k] = 1;
     const body = `${s.person} · ${s.label} · ${fmtWhen(new Date(s.due))} · ${leftOf(s)}`;
     navigator.serviceWorker && navigator.serviceWorker.ready.then(r => r.showNotification('유치안심ON 출감 알림', {body, tag: k, icon: 'manual/icons/icon-192.png'}))
       .catch(() => new Notification('유치안심ON 출감 알림', {body})); });
   localStorage.setItem('cso.notified', JSON.stringify(sent));
+}
+/* 만기 계산 결과 — 미청구·기각·발부. onFinal: 확인한 만료일을 넣는 함수 (양식에서만) */
+function custodyResult(R, c, onFinal){
+  const r = custodyDue(c), arr = ARREST_KINDS.includes(c.kind), detained = c.kind === 'detain' || (arr && c.st === 'issued');
+  R.replaceChildren(el('h3', 'glabel', '계산 결과'));
+  const box = (t, d, note, on) => { const b = el('div', 'ccase' + (on ? ' on' : '')); b.appendChild(el('span', '', t + (on ? ' · 지금 알림 기준' : ''))); b.appendChild(el('b', '', d)); b.appendChild(el('small', '', note)); R.appendChild(b); };
+  if(r.late) R.appendChild(el('div', 'cbad', '⛔ 체포 48시간이 지난 뒤의 청구입니다. 입력이 맞는지 담당 수사관에게 즉시 확인하세요.'));
+  if(r.error) R.appendChild(el('div', r.base ? 'cbad' : 'small muted', r.error));
+  if(!r.base && r.error) return;
+  if(arr){
+    box('영장이 청구되지 않으면', fmtWhen(r.limit), '체포한 때부터 48시간' + (c.kind === 'urgent' ? ' · 긴급체포는 지체 없이 청구' : '') + ' · 그 전에 석방이 정해지면 즉시', c.st === 'none');
+    box('청구됐다가 기각되면', '기각되면 즉시 석방', `심문은 특별한 사정이 없으면 ${fmtDay(r.hearing)}까지` + (c.claim ? '' : ' (48시간째에 청구했을 때)'), c.st === 'claimed' || c.st === 'denied'); }
+  if(arr || c.kind === 'detain'){
+    box('영장이 발부되면 — 경찰 구속기간', fmtWhen(dayEnd(r.final || r.base)), r.final ? `담당 수사관에게 확인한 날짜 · 기본 10일째는 ${fmtDay(r.base)}` : '체포(구인)한 날을 1일째로 10일째 · 제외기간을 빼지 않은 가장 이른 날짜', detained);
+    if(onFinal && detained && r.ex && !r.final){ const y = el('div', 'cyel', `법원 서류 기간 ${r.ex}일을 빼면 ${fmtDay(r.full)}까지로 계산됩니다. 담당 수사관에게 확인한 뒤 누르세요.`);
+      y.appendChild(btn(`${fmtDay(r.full)}로 확인함`, 'block', () => onFinal(localIso(r.full).slice(0, 10)))); R.appendChild(y); }
+    R.appendChild(el('div', 'small muted', '만기일이 토·일·공휴일이어도 늘어나지 않습니다. 체포·구속적부심을 청구하면 만기가 달라지므로 담당 수사관에게 다시 확인하세요.'));
+    basisLine(R, basisList([...(c.kind === 'urgent' ? ['law.crpa.200-4'] : c.kind === 'detain' ? [] : ['law.crpa.200-2']), ...(c.kind === 'flag' ? ['law.crpa.213-2'] : []), 'law.crpa.201-2', 'law.crpa.202', 'law.crpa.203-2'])); }
+  else if(c.kind === 'sentence') box('구류 만기', c.time ? fmtWhen(new Date(r.due)) : fmtDay(new Date(r.due)), `시작한 날을 1일째로 ${c.days}일째` + (c.time ? '' : ' · 석방 시각은 관서 기준 확인'), true);
+  else box('벌금 미납자', fmtWhen(new Date(r.due)), '벌금을 다 내면 석방, 아니면 공소청 인계 · 자동 계산하지 않음', true);
 }
 /* 유치인 만기 자동 계산 — 등록·변경 양식. old: 고칠 일정 */
 function custodyForm(old, act){
@@ -791,22 +821,7 @@ function custodyForm(old, act){
     $f('cStB').hidden = !arr; $f('cClaimB').hidden = !arr || c.st === 'none'; $f('cExB').hidden = !detained;
     $f('cSeg').replaceChildren(...CUSTODY_STAGES.map(([k, t]) => { const b = btn(t, c.st === k ? 'primary' : '', () => { c.st = k;
       if(k === 'claimed' && !c.claim){ c.claim = localIso(new Date()); $f('cClaim').value = c.claim; } draw(); }); b.setAttribute('aria-pressed', c.st === k); return b; }));
-    const R = $f('cRes'), r = custodyDue(c); R.replaceChildren(el('h3', 'glabel', '계산 결과'));
-    const box = (t, d, note, on) => { const b = el('div', 'ccase' + (on ? ' on' : '')); b.appendChild(el('span', '', t + (on ? ' · 지금 알림 기준' : ''))); b.appendChild(el('b', '', d)); b.appendChild(el('small', '', note)); R.appendChild(b); };
-    if(r.late) R.appendChild(el('div', 'cbad', '⛔ 체포 48시간이 지난 뒤의 청구입니다. 입력이 맞는지 담당 수사관에게 즉시 확인하세요.'));
-    if(r.error) R.appendChild(el('div', r.base ? 'cbad' : 'small muted', r.error));
-    if(!r.base && r.error) return;
-    if(arr){
-      box('영장이 청구되지 않으면', fmtWhen(r.limit), '체포한 때부터 48시간' + (c.kind === 'urgent' ? ' · 긴급체포는 지체 없이 청구' : '') + ' · 그 전에 석방이 정해지면 즉시', c.st === 'none');
-      box('청구됐다가 기각되면', '기각되면 즉시 석방', `심문은 특별한 사정이 없으면 ${fmtDay(r.hearing)}까지` + (c.claim ? '' : ' (48시간째에 청구했을 때)'), c.st === 'claimed' || c.st === 'denied'); }
-    if(arr || c.kind === 'detain'){
-      box('영장이 발부되면 — 경찰 구속기간', fmtWhen(dayEnd(r.final || r.base)), r.final ? `담당 수사관에게 확인한 날짜 · 기본 10일째는 ${fmtDay(r.base)}` : '체포(구인)한 날을 1일째로 10일째 · 제외기간을 빼지 않은 가장 이른 날짜', detained);
-      if(detained && r.ex && !r.final){ const y = el('div', 'cyel', `법원 서류 기간 ${r.ex}일을 빼면 ${fmtDay(r.full)}까지로 계산됩니다. 담당 수사관에게 확인한 뒤 누르세요.`);
-        y.appendChild(btn(`${fmtDay(r.full)}로 확인함`, 'block', () => { c.final = localIso(r.full).slice(0, 10); $f('cFinal').value = c.final; draw(); })); R.appendChild(y); }
-      R.appendChild(el('div', 'small muted', '만기일이 토·일·공휴일이어도 늘어나지 않습니다. 체포·구속적부심을 청구하면 만기가 달라지므로 담당 수사관에게 다시 확인하세요.'));
-      basisLine(R, basisList([...(c.kind === 'urgent' ? ['law.crpa.200-4'] : c.kind === 'detain' ? [] : ['law.crpa.200-2']), ...(c.kind === 'flag' ? ['law.crpa.213-2'] : []), 'law.crpa.201-2', 'law.crpa.202', 'law.crpa.203-2'])); }
-    else if(c.kind === 'sentence') box('구류 만기', c.time ? fmtWhen(new Date(r.due)) : fmtDay(new Date(r.due)), `시작한 날을 1일째로 ${c.days}일째` + (c.time ? '' : ' · 석방 시각은 관서 기준 확인'), true);
-    else box('벌금 미납자', fmtWhen(new Date(r.due)), '벌금을 다 내면 석방, 아니면 공소청 인계 · 자동 계산하지 않음', true);
+    custodyResult($f('cRes'), c, d => { c.final = d; $f('cFinal').value = d; draw(); });
   };
   $f('cKind').onchange = () => { c.kind = $f('cKind').value; c.st = 'none'; c.final = ''; $f('cFinal').value = ''; draw(); };
   Object.entries(MAP).forEach(([id, k]) => { $f(id).oninput = () => { c[k] = $f(id).value; if(k === 'start'){ c.final = ''; $f('cFinal').value = ''; } draw(); }; });
@@ -816,7 +831,7 @@ function custodyForm(old, act){
 const AUTO_REASONS = ['deadline48', 'police_detention', 'sentence_end', 'fine_handover'];
 function renderSched(){
   head('출감 일정', '가명·호실로 등록'); const v = view;
-  const rerender = () => { NAV = {...NAV, prefill: '', edit: ''}; history.replaceState(NAV, ''); render(); refreshAlerts(); };
+  const rerender = () => { NAV = {...NAV, prefill: '', edit: '', who: NAV.edit ? '' : NAV.who}; history.replaceState(NAV, ''); render(); refreshAlerts(); };
   const act = p => p.then(rerender, e => toast(e.message, true));
   const list = STORE.list(), old = NAV.edit && list.find(x => x.id === NAV.edit && x.custody), auto = AUTO_REASONS.includes(NAV.prefill);
   if(old){ v.appendChild(custodyForm(old, act)); return; }
@@ -857,10 +872,32 @@ function renderSched(){
   };
   const nb = $('#sNotif'); if(nb) nb.onclick = () => Notification.requestPermission().then(rerender);
 
-  const items = annotated();
-  const box = el('div', 'card'); box.appendChild(el('h2', '', `일정 ${items.filter(s => s.status === 'planned').length}건`));
+  const items = annotated(), people = [...new Set(items.map(s => s.person))].sort((x, y) => x.localeCompare(y, 'ko', {numeric: true}));
+  const who = people.includes(NAV.who) ? NAV.who : '', mine = who ? items.filter(s => s.person === who) : items, live = l => l.filter(s => s.status === 'planned');
+  const erase = async l => { for(const s of l){ if(s.status === 'planned') await STORE.update(s.id, {status: 'done'}); await STORE.remove(s.id); } };
+  /* 지우기 전에 한 번 더 확인 (화면 안에서) */
+  const confirmIn = (host, text, choices) => { const was = host.querySelector(':scope>.sure'); if(was){ was.remove(); return; }
+    const c = el('div', 'sure'); c.appendChild(el('div', '', text)); const o = el('div', 'ops');
+    choices.forEach(([t, cls, fn]) => o.appendChild(btn(t, cls, fn))); o.appendChild(btn('닫기', '', () => c.remove())); c.appendChild(o); host.appendChild(c); o.firstChild.focus(); };
+  if(STORE.officer && !STORE.officer() && items.length){
+    const c = el('div', 'card'); c.innerHTML = '<label for="qOfficer">근무자 이름 — 완료·변경·삭제하려면 먼저 입력하세요</label><div class="search"><input id="qOfficer" maxlength="20" placeholder="이름"></div>';
+    c.querySelector('.search').appendChild(btn('저장', 'primary', () => { const n = $('#qOfficer').value.trim(); if(n) act(STORE.setOfficer(n)); else toast('근무자 이름을 입력하세요.', true); })); v.prepend(c); }
+  const box = el('div', 'card');
+  if(people.length > 1 || who){ box.appendChild(el('h3', 'glabel', '피의자별로 보기')); const w = el('div', 'people');
+    const chip = (t, name, l) => { const n = live(l).length, lv = live(l).sort((x, y) => alertRank(x) - alertRank(y))[0];
+      const b = btn('', 'pchip ' + (who === name ? 'on ' : '') + (lv && lv.alert ? lv.level : ''), () => { NAV = {...NAV, who: name}; history.replaceState(NAV, ''); render(); });
+      b.appendChild(el('span', '', t)); b.appendChild(el('small', '', n ? `${n}건` : '완료')); b.setAttribute('aria-pressed', who === name); w.appendChild(b); };
+    chip('전체', '', items); people.forEach(p => chip(p, p, items.filter(s => s.person === p))); box.appendChild(w); }
+  box.appendChild(el('h2', '', `${who || '일정'} ${live(mine).length}건`));
   if(!items.length) box.appendChild(el('div', 'small muted', '등록된 일정이 없습니다.'));
-  items.forEach(s => {
+  if(who){
+    live(mine).filter(s => s.custody).forEach(s => { const c = s.custody, r = el('div', 'cform'), d = isoDt(c.start);
+      const st = ARREST_KINDS.includes(c.kind) ? ` · 영장 ${CUSTODY_STAGES.find(x => x[0] === (c.st || 'none'))[1]}` : '';
+      r.appendChild(el('div', 'small', `${CUSTODY_KINDS.find(x => x[0] === c.kind)[1]} · ${fmtDay(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}${st}`));
+      const R = el('div'); custodyResult(R, c); r.appendChild(R); box.appendChild(r); });
+    box.appendChild(el('h3', 'glabel', '일정'));
+  }
+  mine.forEach(s => {
     const it = el('div', 'sitem ' + (s.status === 'planned' ? s.level : 'closed'));
     it.innerHTML = `<span class="lv ${s.status === 'planned' ? s.level : 'none'}"></span> <b></b><div class="small"></div><div class="small muted"></div><div class="ops"></div>`;
     it.querySelector('.lv').textContent = s.status === 'planned' ? s.left : (s.status === 'done' ? '완료' : '취소');
@@ -875,16 +912,22 @@ function renderSched(){
     const setStatus = st => act(STORE.update(s.id, {status: st}));
     if(s.status === 'planned'){
       if(s.custody) btn('✏️ 상태·시각 변경', '', () => go({tab: 'sched', edit: s.id}));
-      btn('완료', 'primary', () => setStatus('done')); btn('취소', '', () => setStatus('cancelled'));
+      btn(s.kind === '일시출감' || s.kind === '기타' ? '완료' : '🏁 출감 완료', 'primary', () => confirmIn(it, '마쳤나요? 기록을 남기거나 바로 지울 수 있습니다. 지우면 되돌릴 수 없습니다.',
+        [['✔ 완료로 남기기', 'primary', () => setStatus('done')], ['🗑 완료하고 삭제', 'danger', () => act(erase([s]))]])); btn('취소', '', () => setStatus('cancelled'));
       if(!s.custody) btn('변경', '', () => { if(it.querySelector('.chg')) return; const box = el('div', 'chg'); const di = el('input'); di.type = 'datetime-local'; di.value = s.due;
         const ok = el('button', 'btn primary', '저장'); ok.onclick = () => { if(di.value) act(STORE.update(s.id, {due: di.value})); };
         box.appendChild(di); box.appendChild(ok); it.appendChild(box); di.focus(); });
     } else {
       btn('되돌리기', '', () => setStatus('planned'));
-      btn('삭제', '', () => act(STORE.remove(s.id)));
+      btn('🗑 삭제', '', () => act(STORE.remove(s.id)));
     }
     box.appendChild(it);
   });
+  const closed = mine.filter(s => s.status !== 'planned');
+  if(who){ const w = el('div'); w.appendChild(btn(`🏁 ${who} 출감 완료 — 모두 삭제`, 'block', () => confirmIn(w, `${who}의 일정 ${mine.length}건을 모두 지웁니다. 되돌릴 수 없습니다.`,
+    [['🗑 모두 삭제', 'danger', () => act(erase(mine))]]))); box.appendChild(w); }
+  else if(closed.length){ const w = el('div'); w.appendChild(btn(`🗑 완료·취소한 일정 ${closed.length}건 모두 삭제`, 'block', () => confirmIn(w, `완료·취소한 일정 ${closed.length}건을 지웁니다. 되돌릴 수 없습니다.`,
+    [['🗑 모두 삭제', 'danger', () => act(erase(closed))]]))); box.appendChild(w); }
   v.appendChild(box);
 }
 
