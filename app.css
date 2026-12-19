@@ -175,6 +175,16 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .ck.on{background:var(--soft-green);border-color:#a8d8bb}.ck.on .bx{background:var(--green);border-color:var(--green)}
 .ck.miss{border-color:var(--red);background:#fff6f5}
 .ck .cond{display:inline-block;font-size:12px;background:#eef1f4;color:#4b5a6b;border-radius:6px;padding:0 6px;margin-right:6px;font-weight:700}
+/* 전체 단계 — 눌러서 바로 가기 */
+.jump{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;white-space:normal}
+.jump button{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;border:1px solid #c9d3df;border-radius:10px;background:#fff;color:var(--ink);font-size:15.5px;text-align:left;cursor:pointer;word-break:keep-all}
+.jump .no{flex:none;width:28px;height:28px;border-radius:50%;background:#e4eaf2;color:var(--navy);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}.jump .tx{flex:1;min-width:0}.jump .sta{flex:none;font-size:13px;font-weight:700;color:#4b5a6b}
+.jump .done{background:var(--soft-green);border-color:#a8d8bb}.jump .done .no{background:var(--green);color:#fff}.jump .done .sta{color:#14663a}.jump .part{background:#fff8e6;border-color:#e3b768}.jump .part .no{background:#d99a00;color:#2b1d00}.jump .part .sta{color:#7a4d00}
+.btn.all{float:right;min-height:40px;padding:4px 12px;font-size:14.5px;color:var(--navy);border-color:#b7c6dc}
+/* 세부사항 펼치기 */
+.ckl{display:flex;gap:6px}.ckl .ck{flex:1;min-width:0}.ckm{flex:none;width:52px;min-height:44px;border:1px solid #9fb3d1;border-radius:10px;background:var(--soft-blue);color:var(--navy);font-size:20px;font-weight:700;cursor:pointer}
+.ckd{margin:6px 8px 4px;border-left:4px solid var(--blue);background:#f6f9fd;border-radius:8px;padding:4px 12px;font-size:15px;white-space:normal;word-break:keep-all}.ckd[hidden]{display:none}
+.ckd>div{display:flex;flex-wrap:wrap;gap:0 10px;padding:7px 0;border-bottom:1px solid #dfe7f1}.ckd>div:last-child{border:0}.ckd b{flex:0 0 112px;white-space:nowrap;color:var(--navy)}.ckd span{flex:1 1 200px}
 .pick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .pick .pl{font-size:13px;color:var(--muted);font-weight:700;margin-right:2px}
 .pick .pb{min-height:40px;padding:6px 14px;border-radius:99px;border:1px solid #b7c6dc;background:#fff;color:var(--navy);font-weight:700;cursor:pointer}

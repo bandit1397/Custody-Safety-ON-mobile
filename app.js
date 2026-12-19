@@ -85,7 +85,7 @@ function search(q, limit = 6){
   const ts = terms(q); if(!ts.length) return [];
   const docs = [];
   for(const [k, p] of Object.entries(PROCS)) for(const sec of p.sections) for(const st of sec.steps)
-    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st), extra: (st.checks || []).map(c => c.text).join(' ')});
+    docs.push({source: `${p.title} › ${sec.title || ''}`, text: st.text, how: st.how || '', docs: st.docs || [], basis: stepIds(st), extra: (st.checks || []).map(c => [c.text, ...(c.more || [])].join(' ')).join(' ')});
   for(const [id, b] of Object.entries(D.basis)) docs.push({source: `${b.layer} › ${b.title}`, text: `${b.article} — ${b.summary}`, how: '', docs: [], basis: [id]});
   for(const c of D.custom || []) docs.push({source: `${c.layer}(${c.status}) › ${c.title}`, text: `${c.article || ''} ${c.summary}`.trim(), how: c.source || '', docs: [], basis: []});
   return docs.map(d => { const hay = `${d.source} ${d.text} ${d.how} ${d.docs.join(' ')} ${d.extra || ''}`; return [ts.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0), d]; })
@@ -292,7 +292,7 @@ $('#home').onclick = () => { if(NAV.tab !== 'home') go({tab: 'home'}); };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if(NAV.tab !== b.dataset.tab) go({tab: b.dataset.tab}); });
 
 function startRun(p, answers, child){
-  go({tab: 'chat', run: {p, answers: {...answers}, picked: [], results: [], i: -1, parent: child ? NAV.run : null}});
+  go({tab: 'chat', run: {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p, answers: {...answers}, picked: [], results: [], st: {}, i: -1, parent: child ? NAV.run : null}});
 }
 function head(title, sub){ $('#title').textContent = title; $('#sub').textContent = sub || ''; }
 function setProgress(frac){ const p = $('#prog'); p.hidden = frac == null; if(frac != null) p.firstElementChild.style.width = (100 * frac) + '%'; }
@@ -362,8 +362,16 @@ const askItems = () => Object.entries(PROCS).map(([p, x]) => ({p, title: x.title
   items: x.sections.flatMap(s => s.steps).flatMap(s => s.boxes || []).filter(b => b.kind === 'ask').flatMap(b => b.items)})).filter(x => x.items.length);
 
 /* ── 절차 진행 ── */
+/* 단계별 기록 — 체크(st)와 결과(results, n = 단계 번호)를 단계마다 따로 두어 어느 단계로 가도, ◀ 로 돌아가도 남음 */
+const LIVE = {};
+const runKey = run => run.id + JSON.stringify(run.answers);
+function saveRun(run){ LIVE[runKey(run)] = {results: run.results, st: run.st}; }
+function stepTo(run, i){ const nr = clone(run); nr.i = i; saveRun(nr); go({run: nr}); }
+function setResult(run, x){ const nr = clone(run); nr.results = [...nr.results.filter(y => y.n !== x.n), x].sort((p, q) => p.n - q.n); nr.i = x.n + 1; saveRun(nr); go({run: nr}); }
 function renderRun(){
   const run = NAV.run; if(!run){ NAV = {...NAV, tab: 'home'}; return renderHome(); }
+  const live = LIVE[runKey(run)]; if(live){ run.results = clone(live.results); run.st = clone(live.st); }
+  run.st = run.st || {}; run.results.forEach((x, k) => { if(x.n === undefined) x.n = k; });
   const r = flow(run.p, run.answers);
   if(run.parent) view.appendChild(el('div', 'crumb', `↪ ${flow(run.parent.p, run.parent.answers).title} 진행 중에 들어옴`));
   if(r.question){
@@ -392,37 +400,47 @@ function renderRun(){
     c.appendChild(el('h2', '', docs.length ? `먼저 필요한 서류 ${docs.length}가지` : `모두 ${n}단계를 차례로 확인합니다`));
     if(docs.length) c.appendChild(docsList(docs));
     view.appendChild(c);
-    const ol = el('ol', 'outline'); steps.forEach(s => ol.appendChild(el('li', s.level, s.text)));
-    const det = el('details', 'card'); det.appendChild(el('summary', '', `전체 단계 미리 보기 (${n})`)); det.appendChild(ol); view.appendChild(det);
+    const ol = el('ol', 'jump'); steps.forEach((s, k) => { const x = run.results.find(y => y.n === k), miss = x && (x.miss || []).length, li = el('li');
+      const b = el('button', x ? (x.state === 'skip' || miss ? 'part' : 'done') : ''); b.type = 'button'; b.onclick = () => stepTo(run, k);
+      b.appendChild(el('span', 'no', String(k + 1))); b.appendChild(el('span', 'tx', s.text));
+      b.appendChild(el('span', 'sta', x ? (x.state === 'skip' ? '예외' : miss ? `미체크 ${miss}` : '✓ 확인') : '▸')); li.appendChild(b); ol.appendChild(li); });
+    const det = el('details', 'card'); det.open = true; det.appendChild(el('summary', '', `전체 단계 (${n}) — 누르면 그 단계로 바로 갑니다`)); det.appendChild(ol); view.appendChild(det);
+    const next = steps.findIndex((s, k) => !run.results.some(x => x.n === k));
     bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
-    bar.appendChild(btn('▶ 시작', 'primary wide', () => { const nr = clone(run); nr.i = 0; go({run: nr}); }));
+    bar.appendChild(btn(!run.results.length ? '▶ 시작' : next < 0 ? '🏁 결과 보기' : `▶ ${next + 1}단계부터 이어서`, 'primary wide', () => stepTo(run, next < 0 ? n : next)));
     return;
   }
   if(run.i >= n) return renderFinish(r, run);
   const s = steps[run.i];
   head(r.title, `${run.i + 1} / ${n} 단계`); setProgress((run.i + 1) / n);
   const c = el('div', 'card step');
+  c.appendChild(btn('☰ 전체 단계', 'all', () => stepTo(run, -1)));
   if(s.group) c.appendChild(el('div', 'grp', s.group));
   c.appendChild(el('div', 'lv-' + s.level, s.level === 'required' ? '● 필수' : '○ 권고'));
   c.appendChild(el('h2', 'stext', s.text));
   if(s.docs.length) c.appendChild(docsList(s.docs));
-  const keep = () => { NAV = {...NAV, run}; history.replaceState(NAV, ''); };   // 체크·선택은 단계 이동 없이 기억
-  run.ck = run.ck || []; run.pk = run.pk || '';
+  const cur = run.st[run.i] = {ck: [], op: {}, pk: '', ...run.st[run.i]};
+  const keep = () => { saveRun(run); NAV = {...NAV, run}; history.replaceState(NAV, ''); };   // 체크·선택은 단계 이동 없이 기억
   if(s.pick){
     const pw = el('div', 'pick'); pw.appendChild(el('span', 'pl', s.pick.label));
-    s.pick.options.forEach(o => { const b = el('button', 'pb' + (run.pk === o ? ' on' : ''), o); b.type = 'button';
-      b.onclick = () => { run.pk = run.pk === o ? '' : o; keep(); pw.querySelectorAll('.pb').forEach(x => x.classList.toggle('on', x.textContent === run.pk)); };
+    s.pick.options.forEach(o => { const b = el('button', 'pb' + (cur.pk === o ? ' on' : ''), o); b.type = 'button';
+      b.onclick = () => { cur.pk = cur.pk === o ? '' : o; keep(); pw.querySelectorAll('.pb').forEach(x => x.classList.toggle('on', x.textContent === cur.pk)); };
       pw.appendChild(b); });
     c.appendChild(pw);
   }
   if(s.checks.length){
     const ul = el('div', 'checks');
     s.checks.forEach((k, j) => {
-      const row = el('button', 'ck' + (run.ck[j] ? ' on' : '') + (run.warned && !run.ck[j] && !k.cond ? ' miss' : '')); row.type = 'button';
-      row.appendChild(el('span', 'bx', run.ck[j] ? '✓' : ''));
+      const row = el('button', 'ck' + (cur.ck[j] ? ' on' : '') + (cur.warned && !cur.ck[j] && !k.cond ? ' miss' : '')); row.type = 'button';
+      row.appendChild(el('span', 'bx', cur.ck[j] ? '✓' : ''));
       const t = el('span', 'tx'); if(k.cond) t.appendChild(el('span', 'cond', k.cond)); t.appendChild(document.createTextNode(k.text)); row.appendChild(t);
-      row.onclick = () => { run.ck[j] = !run.ck[j]; keep(); row.classList.toggle('on', !!run.ck[j]); row.classList.remove('miss'); row.firstChild.textContent = run.ck[j] ? '✓' : ''; };
-      ul.appendChild(row);
+      row.onclick = () => { cur.ck[j] = !cur.ck[j]; keep(); row.classList.toggle('on', !!cur.ck[j]); row.classList.remove('miss'); row.firstChild.textContent = cur.ck[j] ? '✓' : ''; };
+      if(!k.more){ ul.appendChild(row); return; }
+      const w = el('div', 'ckw'), d = el('div', 'ckd'), id = 'ckd' + j, m = el('button', 'ckm'); m.type = 'button'; d.id = id;   // 세부사항 펼치기
+      k.more.forEach(x => { const i = x.indexOf(' — '), p = el('div'); if(i > 0) p.appendChild(el('b', '', x.slice(0, i))); p.appendChild(el('span', '', i > 0 ? x.slice(i + 3) : x)); d.appendChild(p); });
+      const show = on => { d.hidden = !on; m.textContent = on ? '▴' : '▾'; m.title = `세부사항 ${on ? '접기' : '펼치기'}`; m.setAttribute('aria-label', `${k.text} 세부사항 ${on ? '접기' : '펼치기'}`); m.setAttribute('aria-expanded', on); };
+      m.setAttribute('aria-controls', id); m.onclick = () => { cur.op[j] = !cur.op[j]; keep(); show(!!cur.op[j]); }; show(!!cur.op[j]);
+      const line = el('div', 'ckl'); line.appendChild(row); line.appendChild(m); w.appendChild(line); w.appendChild(d); ul.appendChild(w);
     });
     c.appendChild(ul);
     if(s.checks.some(k => k.cond)) c.appendChild(el('div', 'small', '회색 꼬리표는 그 경우에만 하는 일입니다.'));
@@ -447,9 +465,8 @@ function renderRun(){
   const ex = el('div', 'except'); ex.hidden = true;
   const inp = el('input'); inp.placeholder = s.level === 'required' ? '필수 단계 — 못 한 이유' : '하지 않은 이유';
   const save = () => { const v = inp.value.trim(); if(!v){ inp.focus(); return; }
-    const nr = clone(run); nr.results.push({text: s.text, state: 'skip', note: v, duties: s.duties}); nr.i++; nr.ck = []; nr.pk = ''; nr.warned = false;
     if(s.level === 'required') toast('⚠️ 필수 단계를 예외로 넘겼습니다. 책임자 보고·사유 기록', true);
-    go({run: nr}); };
+    setResult(run, {n: run.i, text: s.text, state: 'skip', note: v, duties: s.duties}); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); save(); } };
   ex.appendChild(inp); ex.appendChild(btn('저장', 'warn', save)); c.appendChild(ex);
   view.appendChild(c);
@@ -457,24 +474,26 @@ function renderRun(){
   bar.appendChild(btn('◀ 이전', '', back));
   bar.appendChild(btn('⏭ 예외', 'warn', () => { ex.hidden = !ex.hidden; if(!ex.hidden){ inp.focus(); ex.scrollIntoView({block: 'center'}); } }));
   bar.appendChild(btn('✅ 확인', 'primary wide', () => {
-    const miss = s.checks.filter((k, j) => !k.cond && !run.ck[j]);
-    if(miss.length && !run.warned){ run.warned = true; keep(); c.querySelectorAll('.ck').forEach((r, j) => { if(!s.checks[j].cond && !run.ck[j]) r.classList.add('miss'); });
+    const miss = s.checks.filter((k, j) => !k.cond && !cur.ck[j]);
+    if(miss.length && !cur.warned){ cur.warned = true; keep(); c.querySelectorAll('.ck').forEach((r, j) => { if(!s.checks[j].cond && !cur.ck[j]) r.classList.add('miss'); });
       toast(`체크하지 않은 항목 ${miss.length}개 — 했으면 체크, 넘어가려면 한 번 더 누르세요`, true); return; }
-    const nr = clone(run);
-    nr.results.push({text: s.text, state: 'done', duties: s.duties, pick: run.pk, logline: s.logline ? s.logline.replace('{pick}', run.pk || '○○') : '',
-      miss: miss.map(k => k.text)});
-    nr.i++; nr.ck = []; nr.pk = ''; nr.warned = false; go({run: nr}); }));
+    cur.warned = false;
+    setResult(run, {n: run.i, text: s.text, state: 'done', duties: s.duties, pick: cur.pk, logline: s.logline ? s.logline.replace('{pick}', cur.pk || '○○') : '',
+      miss: miss.map(k => k.text)}); }));
 }
 function summaryText(r, run){
   const lines = [`[${r.title}] ${localIso(new Date()).replace('T', ' ')}`];
   if(run.picked.length) lines.push('구분: ' + run.picked.join(' / '));
-  run.results.forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : '예외'}] ${x.text}` + (x.pick ? ` (${x.pick})` : '') + (x.note ? ` — 사유: ${x.note}` : '')
+  allResults(r, run).forEach((x, i) => lines.push(`${i + 1}. [${x.state === 'done' ? '확인' : x.state === 'skip' ? '예외' : '확인 안 함'}] ${x.text}` + (x.pick ? ` (${x.pick})` : '') + (x.note ? ` — 사유: ${x.note}` : '')
     + ((x.miss || []).length ? ` — 체크 안 함: ${x.miss.join(', ')}` : '') + (x.duties || []).map(d => ` [${d.kind === 'report' ? '보고' : '기재'}: ${d.clause}]`).join('')));
   return lines.join('\n');
 }
+/* 아직 확인하지 않은 단계까지 순서대로 — 건너뛴 단계가 한 것처럼 보이지 않게 */
+function allResults(r, run){ return r.steps.map((s, n) => run.results.find(x => x.n === n) || {n, text: s.text, state: 'none'}); }
 /* 근무일지 문구 — 단계의 logline 을 차례로 (예외는 사유와 함께) */
-function logText(run){
-  return run.results.map(x => {
+function logText(r, run){
+  return allResults(r, run).map(x => {
+    if(x.state === 'none') return `[확인 필요] ${x.text} — 이 단계를 확인하지 않음`;
     if(x.state === 'skip') return `[예외] ${x.text} — 사유: ${x.note}`;
     const miss = (x.miss || []).length ? `[확인 필요] ${x.text} — 체크 안 함: ${x.miss.join(', ')}` : '';   // 안 한 일이 한 것으로 적히지 않게
     return [x.logline, miss].filter(Boolean).join('\n');
@@ -484,8 +503,11 @@ function renderFinish(r, run){
   head(r.title, '완료'); setProgress(1);
   const skips = run.results.filter(x => x.state === 'skip');
   const c = el('div', 'card done');
-  c.appendChild(el('h2', '', '🏁 안내를 마쳤습니다'));
+  const left = allResults(r, run).filter(x => x.state === 'none');
+  c.appendChild(el('h2', '', left.length ? `⚠️ 아직 확인하지 않은 단계 ${left.length}곳` : '🏁 안내를 마쳤습니다'));
   c.appendChild(el('div', 'big', `확인 ${run.results.length - skips.length}건` + (skips.length ? ` · 예외 ${skips.length}건` : '')));
+  if(left.length){ const ol = el('ol', 'jump'); left.forEach(x => { const li = el('li'), b = el('button'); b.type = 'button'; b.onclick = () => stepTo(run, x.n);
+      b.appendChild(el('span', 'no', String(x.n + 1))); b.appendChild(el('span', 'tx', x.text)); b.appendChild(el('span', 'sta', '확인하기 ▸')); li.appendChild(b); ol.appendChild(li); }); c.appendChild(ol); }
   if(skips.length){ const ul = el('ul', 'docs'); skips.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.note}`))); c.appendChild(ul); }
   const duties = run.results.flatMap(x => x.duties || []);
   if(duties.length){ const d = el('div', 'duty'); d.appendChild(el('b', '', `규칙상 보고·기재 의무 ${duties.length}건 — 빠뜨리지 않았는지 확인`));
@@ -494,7 +516,7 @@ function renderFinish(r, run){
     const text = make();
     try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }
     catch(e){ const ta = el('textarea'); ta.value = text; ta.rows = 8; c.appendChild(ta); ta.select(); toast('길게 눌러 복사하세요'); } });
-  const lt = logText(run), missed = run.results.filter(x => (x.miss || []).length);
+  const lt = logText(r, run), missed = run.results.filter(x => (x.miss || []).length);
   if(missed.length){ const d = el('div', 'duty red'); d.appendChild(el('b', '', `체크하지 않고 넘긴 단계 ${missed.length}곳`));
     const ul = el('ul', 'duty-sum'); missed.forEach(x => ul.appendChild(el('li', '', `${x.text} — ${x.miss.join(', ')}`))); d.appendChild(ul); c.appendChild(d); }
   if(lt){ c.appendChild(el('h3', 'glabel', '근무일지 문구 (○○ 는 채우고, 실제와 다른 문구는 고쳐 쓰세요)')); c.appendChild(el('div', 'logbox', lt));
@@ -502,6 +524,7 @@ function renderFinish(r, run){
     c.appendChild(copyBtn('체크 결과 복사', 'block', () => summaryText(r, run))); }
   else c.appendChild(copyBtn('📋 결과 복사 (근무일지용)', 'primary block', () => summaryText(r, run)));
   view.appendChild(c);
+  c.appendChild(btn('☰ 전체 단계', 'block', () => stepTo(run, -1)));
   bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
   if(run.parent) bar.appendChild(btn(`↩ ${flow(run.parent.p, run.parent.answers).title}(으)로`, 'go wide', () => go({run: run.parent})));
   bar.appendChild(btn('🏠 처음으로', run.parent ? '' : 'primary wide', () => go({tab: 'home', run: null})));
