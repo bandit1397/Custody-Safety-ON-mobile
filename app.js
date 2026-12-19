@@ -368,6 +368,52 @@ const runKey = run => run.id + JSON.stringify(run.answers);
 function saveRun(run){ LIVE[runKey(run)] = {results: run.results, st: run.st}; }
 function stepTo(run, i){ const nr = clone(run); nr.i = i; saveRun(nr); go({run: nr}); }
 function setResult(run, x){ const nr = clone(run); nr.results = [...nr.results.filter(y => y.n !== x.n), x].sort((p, q) => p.n - q.n); nr.i = x.n + 1; saveRun(nr); go({run: nr}); }
+/* 부서별 임무 (화재) — 조직도에서 칸을 누르면 바로 아래에 그 부서 할 일만 펼침. 빨강 = 가장 먼저, 노랑 = 책임자 확인 */
+function teamPanel(run, box){
+  const now = new Date(), st = run.st.teams = {at: now.getDay() % 6 && now.getHours() >= 9 && now.getHours() < 18 ? 'd' : 'n', sel: '', ck: {}, ...run.st.teams};
+  const keep = () => { saveRun(run); NAV = {...NAV, run}; history.replaceState(NAV, ''); };
+  const wrap = el('div', 'teams'), all = Object.fromEntries(box.groups.flatMap(g => g.teams).map(t => [t.id, t]));
+  const team = id => ({...all[id], ...(st.at === 'n' ? all[id].night : {})});
+  const parts = id => all[id].todo.map(p => p.map((x, j) => ({...x, j})).filter(x => !x.at || x.at === st.at)), key = (id, i, x) => `${id}.${i}.${x.j}`;
+  const must = id => parts(id).flatMap((p, i) => p.filter(x => !x.if).map(x => key(id, i, x)));
+  const redraw = focus => { keep(); const m = $('main'), y = m.scrollTop, n = teamPanel(run, box); wrap.replaceWith(n); m.scrollTop = y;
+    const f = n.querySelector(focus), w = n.querySelector('.team'); if(f) f.focus({preventScroll: true});
+    if(w && w.getBoundingClientRect().top > m.getBoundingClientRect().top + m.clientHeight * .55) n.querySelector(m.clientHeight < 650 && box.chart.staff.includes(st.sel) ? '.tsub' : '.torg').scrollIntoView(); };   // 할 일이 화면 밖이면 조직도(작은 화면의 1·2·3번은 그 조직도)를 맨 위로
+  const seg = el('div', 'seg'); [['d', '☀️ 주간'], ['n', '🌙 야간·공휴일']].forEach(([k, t]) => { const b = btn(t, st.at === k ? 'primary' : '', () => { st.at = k; redraw(`[data-at=${k}]`); }); b.dataset.at = k; b.setAttribute('aria-pressed', st.at === k); seg.appendChild(b); });
+  wrap.appendChild(seg);
+  const s0 = el('div', 'tstrip'); box.rules.forEach((t, i) => s0.appendChild(el(i ? 'span' : 'b', '', t))); s0.appendChild(el('small', '', box.command[st.at].map(x => x.join(': ')).join(' / '))); wrap.appendChild(s0);
+  const pick = (id, focus) => { st.sel = id; redraw(focus); };
+  const ch = box.chart, care = [ch.side, ...ch.staff], inCare = care.includes(st.sel);   // 유치관리팀 칸을 누르면 1·2·3번 조직도가 따로 나옴
+  const node = (id, own) => { const t = team(id), side = id === ch.side && !own, on = side ? inCare : st.sel === id, name = own ? id + '-own' : id, b = el('button', 'tnode' + (on ? ' on' : '')); b.type = 'button'; b.dataset.team = name; b.setAttribute('aria-expanded', on); b.setAttribute('aria-controls', 'teamwork');
+    b.appendChild(el('b', '', t.short)); b.appendChild(el('small', '', side ? '근무자 1·2·3번' : t.note)); b.appendChild(el('em')); b.onclick = () => pick(on && !own ? (ch.staff.includes(id) ? ch.side : '') : id, `[data-team=${name}]`); return b; };
+  const mark = (name, ids) => { const b = wrap.querySelector(`[data-team=${name}]`); if(!b) return; const m = ids.flatMap(must), n = m.filter(k => st.ck[k]).length; b.lastChild.textContent = n ? (n === m.length ? '✓ 완료' : `${n}/${m.length}`) : ''; b.classList.toggle('full', n === m.length); };
+  const count = () => { Object.keys(all).forEach(id => mark(id, id === ch.side ? care : [id])); mark(ch.side + '-own', [ch.side]); };
+  const o = el('div', 'torg'), put = (cls, ...xs) => { const d = el('div', cls); xs.forEach(x => d.appendChild(x)); return d; }, row = ids => put('trow n' + ids.length, ...ids.map(id => put('', node(id))));
+  [put('c1', node(ch.top)), put('c1 tv'), put('c1', node(ch.hub)), put('c2 th'), put('c3', node(ch.side)), put('c1 tv')].forEach(x => o.appendChild(x));
+  const org = put('card torgw', o, row(ch.rest)); wrap.appendChild(org);
+  if(inCare) wrap.appendChild(put('card torgw tsub', put('thalf', node(ch.side, true)), put('tv'), row(ch.staff)));
+  count();
+  if(!st.sel || !all[st.sel]) wrap.appendChild(el('div', 'card thint', '👆 조직도에서 내 부서를 누르면 할 일이 여기에 나옵니다'));
+  else {
+    const id = st.sel, t = team(id), c = el('div', 'team'), h = el('div', 'teamh'), w = el('span', 'tw'), body = el('div', 'teamb'); c.id = 'teamwork';
+    w.appendChild(el('b', '', t.title)); w.appendChild(el('span', 'ts', t.sub || '')); h.appendChild(el('span', 'ic', t.icon)); h.appendChild(w);
+    const x0 = el('button', 'tclose', '닫기 ▴'); x0.type = 'button'; x0.onclick = () => pick('', `[data-team=${id}]`); h.appendChild(x0);
+    if(t.say){ const s = el('div', 'tsay'); s.appendChild(el('b', '', '📢 방송 문구')); s.appendChild(el('div', '', `“${t.say}”`)); body.appendChild(s); }
+    parts(id).forEach((p, i) => { if(!p.length) return;
+      const ph = el('div', 'tph'); ph.appendChild(el('i', '', String(i + 1))); ph.appendChild(document.createTextNode(box.phases[i])); body.appendChild(ph);
+      p.forEach(x => { const k = key(id, i, x), r = el('button', 'ck' + (x.mark ? ' ' + x.mark : '')); r.type = 'button';
+        const bx = el('span', 'bx'), tx = el('span', 'tx'), set = () => { r.classList.toggle('on', !!st.ck[k]); r.setAttribute('aria-pressed', !!st.ck[k]); bx.textContent = st.ck[k] ? '✓' : ''; };
+        if(x.if) tx.appendChild(el('span', 'cond', x.if)); tx.appendChild(document.createTextNode(x.text));
+        if(x.mark === 'ask') tx.appendChild(el('span', 'tg ask', t.ask || '책임자 확인')); if(x.rec) tx.appendChild(el('span', 'tg rec', '권고'));
+        r.appendChild(bx); r.appendChild(tx); r.onclick = () => { st.ck[k] = !st.ck[k]; keep(); set(); count(); }; set(); body.appendChild(r); }); });
+    if(t.tell){ const s = el('div', 'ttell'); s.appendChild(el('b', '', '📣 이렇게 알리기')); s.appendChild(el('div', '', t.tell)); body.appendChild(s); }
+    c.appendChild(h); c.appendChild(body); wrap.appendChild(c);
+  }
+  const lg = el('div', 'tlegend'); [['now', '빨강', ' 가장 먼저'], ['ask', '노랑', ' 책임자 확인·결정'], ['rec', '권고', ' 관서 확인 필요']].forEach(([k, a, t]) => { lg.appendChild(el('span', 'tg ' + k, a)); lg.appendChild(document.createTextNode(t)); }); wrap.appendChild(lg);
+  const pr = el('details', 'card'); pr.appendChild(el('summary', '', '🗂️ 평소에 정해 둘 것')); const pu = el('ul', 'tprep'); box.prep.forEach(t => pu.appendChild(el('li', '', t))); pr.appendChild(pu); basisLine(pr, basisList(box.basis)); wrap.appendChild(pr);
+  wrap.appendChild(el('div', 'small', '체크는 이 기기에서 진행하는 동안만 남습니다. 기록은 아래 단계를 마친 뒤 근무일지 문구로 만드세요.'));
+  return wrap;
+}
 function renderRun(){
   const run = NAV.run; if(!run){ NAV = {...NAV, tab: 'home'}; return renderHome(); }
   const live = LIVE[runKey(run)]; if(live){ run.results = clone(live.results); run.st = clone(live.st); }
@@ -392,7 +438,8 @@ function renderRun(){
   }
   const steps = r.steps, n = steps.length;
   if(run.i < 0){                                   // 시작 전: 개요·필요 서류
-    head(r.title, `모두 ${n}단계`);
+    const box = PROCS[run.p].teams; head(r.title, box ? '부서별 임무 · ' + `${n}단계 기록` : `모두 ${n}단계`);
+    if(box) view.appendChild(teamPanel(run, box));
     const c = el('div', 'card');
     if(run.picked.length){ const ch = el('div', 'chips'); run.picked.forEach(x => ch.appendChild(el('span', '', x))); c.appendChild(ch); }
     r.intro.forEach(t => c.appendChild(el('div', 'intro', 'ℹ️ ' + t)));
@@ -407,7 +454,7 @@ function renderRun(){
     const det = el('details', 'card'); det.open = true; det.appendChild(el('summary', '', `전체 단계 (${n}) — 누르면 그 단계로 바로 갑니다`)); det.appendChild(ol); view.appendChild(det);
     const next = steps.findIndex((s, k) => !run.results.some(x => x.n === k));
     bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
-    bar.appendChild(btn(!run.results.length ? '▶ 시작' : next < 0 ? '🏁 결과 보기' : `▶ ${next + 1}단계부터 이어서`, 'primary wide', () => stepTo(run, next < 0 ? n : next)));
+    bar.appendChild(btn(!run.results.length ? (box ? '▶ 단계별 기록 시작' : '▶ 시작') : next < 0 ? '🏁 결과 보기' : `▶ ${next + 1}단계부터 이어서`, 'primary wide', () => stepTo(run, next < 0 ? n : next)));
     return;
   }
   if(run.i >= n) return renderFinish(r, run);
