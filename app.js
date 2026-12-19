@@ -484,8 +484,19 @@ function askForm(hint){
   f.onsubmit = e => { e.preventDefault(); const q = i.value.trim(); if(q) ask(q); else i.focus(); };
   return f;
 }
+/* 챗봇은 처음에 접혀 있고, 펼치면 이 창이 열려 있는 동안만 펼친 상태를 기억 */
+let ASK_OPEN = false;
+try { ASK_OPEN = sessionStorage.getItem('cso.ask') === '1'; } catch(e){ /* 기본: 접힘 */ }
+function askOpen(v){ if(v !== undefined){ ASK_OPEN = v; try { sessionStorage.setItem('cso.ask', v ? '1' : '0'); } catch(e){ /* 화면에는 반영됨 */ } } return ASK_OPEN; }
 function askCard(){
-  const c = el('div', 'askcard'); c.appendChild(el('b', '', '🤖 무엇을 도와드릴까요?')); c.appendChild(askForm('예: 가족이 빵을 사 왔어요'));
+  const c = el('div', 'askcard'), open = askOpen();
+  const t = el('button', 'asktoggle'); t.type = 'button'; t.setAttribute('aria-expanded', String(open));
+  t.appendChild(el('b', '', '🤖 챗봇에게 질문하기'));
+  if(!open && TALK.length) t.appendChild(el('span', 'small', `하던 대화 ${TALK.length}개`));
+  t.appendChild(el('span', 'fold', open ? '접기 ▴' : '열기 ▾'));
+  t.onclick = () => { askOpen(!open); const n = askCard(); c.replaceWith(n); (n.querySelector(open ? '.asktoggle' : 'input')).focus(); };
+  c.appendChild(t); if(!open) return c;
+  c.appendChild(askForm('예: 가족이 빵을 사 왔어요'));
   const s = el('div', 'sugs'); CHAT.examples.forEach(id => s.appendChild(chip(ANSWER[id].q, () => ask(ANSWER[id].q, id)))); c.appendChild(s);
   if(TALK.length) c.appendChild(btn('💬 하던 대화 이어보기', 'block', () => go({tab: 'talk'})));
   return c;
@@ -555,7 +566,9 @@ function renderTalk(){
     log.appendChild(el('div', 'me', x.q)); log.appendChild(el('div', 'who', '🤖 유치안심ON')); log.appendChild(reply(r, x.q));
     prev = {id: r.id || '', p: r.p};
   });
-  if(TALK.length) log.appendChild(btn('🗑 대화 지우기', 'block', () => { TALK = []; keepTalk(); render(); }));
+  const row = el('div', 'row2'); row.appendChild(btn('▴ 챗봇 접기', '', () => { askOpen(false); go({tab: 'home'}); }));
+  if(TALK.length) row.appendChild(btn('🗑 대화 지우기', '', () => { TALK = []; keepTalk(); render(); }));
+  log.appendChild(row);
   view.appendChild(log);
   bar.hidden = false; const f = askForm(TALK.length ? '이어서 질문하세요' : '질문을 입력하세요'); bar.appendChild(f);
   if(matchMedia('(hover:hover)').matches) f.querySelector('input').focus({preventScroll: true});   // PC 는 바로 이어서 입력
