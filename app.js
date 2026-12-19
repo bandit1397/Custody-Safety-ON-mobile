@@ -156,7 +156,7 @@ const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
    체포: 체포한 때부터 48시간 · 구속: 체포(구인)한 날을 1일째로 10일째 되는 날 밤 12시 · 구류: 시작한 날이 1일째 */
 const ARREST_KINDS = ['flag', 'urgent', 'warrant'];
 const CUSTODY_KINDS = [['flag', '현행범인 체포'], ['urgent', '긴급체포'], ['warrant', '체포영장'], ['detain', '구속영장 (체포 없이 바로 집행)'], ['sentence', '구류'], ['fine', '형집행장 (벌금 미납)']];
-const CUSTODY_STAGES = [['none', '아직 청구 안 됨'], ['claimed', '청구됨 (결과 대기)'], ['denied', '기각'], ['issued', '발부']];
+const CUSTODY_STAGES = [['none', '미청구'], ['claimed', '청구 (결과 대기)'], ['denied', '기각'], ['issued', '발부']];
 const isoDt = v => { if(!v) return null; const d = new Date(v.length === 10 ? v + 'T00:00' : v); return isNaN(d) ? null : d; };
 const dayPlus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const dayGap = (a, b) => Math.round((dayPlus(b, 0) - dayPlus(a, 0)) / 86400000);
@@ -729,13 +729,13 @@ function annotated(){
 }
 /* 지금 할 일 — 맨 위 알림·일정 목록에 한 줄로 */
 function todoOf(s){
-  if(s.reason === 'release_now') return '재입감하지 않고 즉시 석방 절차를 시작하세요.';
-  if(s.reason === 'warrant_wait') return '담당 수사관에게 기각·발부 결과를 확인해 상태를 바꾸세요.';
+  if(s.reason === 'release_now') return '재입감 없이 즉시 석방 절차 시작';
+  if(s.reason === 'warrant_wait') return '담당 수사관에게 결과 확인 후 상태 변경';
   if(s.kind !== '최종 출감') return '';
-  if(new Date(s.due) < new Date()) return '즉시 유치인보호주무자에게 보고하고 담당 수사관에게 확인하세요.';
+  if(new Date(s.due) < new Date()) return '즉시 주무자 보고 · 담당 수사관 확인';
   if(!s.alert) return '';
-  if(s.reason === 'deadline48') return '주무자 보고 · 담당 수사관에게 영장 청구 여부 확인';
-  if(s.reason === 'police_detention') return s.level === 'blue' ? '담당 수사관에게 만료일 확인' : '주무자 보고 · 담당 수사관에게 송치 예정 확인';
+  if(s.reason === 'deadline48') return '주무자 보고 · 영장 청구 여부 확인';
+  if(s.reason === 'police_detention') return s.level === 'blue' ? '담당 수사관에게 만료일 확인' : '주무자 보고 · 송치 예정 확인';
   return '주무자 보고 · 석방·인계 서류 준비';
 }
 const alertRank = s => s.reason === 'release_now' ? 0 : s.level === 'red' ? 1 : s.level === 'amber' ? 2 : 3;
@@ -797,44 +797,44 @@ function notify(items){
 function custodyResult(R, c, onFinal){
   const r = custodyDue(c), arr = ARREST_KINDS.includes(c.kind), detained = c.kind === 'detain' || (arr && c.st === 'issued');
   R.replaceChildren(el('h3', 'glabel', '계산 결과'));
-  const box = (t, d, note, on) => { const b = el('div', 'ccase' + (on ? ' on' : '')); b.appendChild(el('span', '', t + (on ? ' · 지금 알림 기준' : ''))); b.appendChild(el('b', '', d)); b.appendChild(el('small', '', note)); R.appendChild(b); };
-  if(r.late) R.appendChild(el('div', 'cbad', '⛔ 체포 48시간이 지난 뒤의 청구입니다. 입력이 맞는지 담당 수사관에게 즉시 확인하세요.'));
+  const box = (t, d, note, on) => { const b = el('div', 'ccase' + (on ? ' on' : '')); b.appendChild(el('span', '', t + (on ? ' · 알림 기준' : ''))); b.appendChild(el('b', '', d)); b.appendChild(el('small', '', note)); R.appendChild(b); };
+  if(r.late) R.appendChild(el('div', 'cbad', '⛔ 체포 48시간이 지난 청구 — 담당 수사관에게 즉시 확인'));
   if(r.error) R.appendChild(el('div', r.base ? 'cbad' : 'small muted', r.error));
   if(!r.base && r.error) return;
   if(arr){
-    box('영장이 청구되지 않으면', fmtWhen(r.limit), '체포한 때부터 48시간' + (c.kind === 'urgent' ? ' · 긴급체포는 지체 없이 청구' : '') + ' · 그 전에 석방이 정해지면 즉시', c.st === 'none');
-    box('청구됐다가 기각되면', '기각되면 즉시 석방', `심문은 특별한 사정이 없으면 ${fmtDay(r.hearing)}까지` + (c.claim ? '' : ' (48시간째에 청구했을 때)'), c.st === 'claimed' || c.st === 'denied'); }
+    box('영장 미청구', fmtWhen(r.limit), '체포부터 48시간' + (c.kind === 'urgent' ? ' · 지체 없이 청구' : '') + ' · 석방 결정 시 즉시', c.st === 'none');
+    box('청구 기각', '즉시 석방', `심문 예정 ${fmtDay(r.hearing)}까지` + (c.claim ? '' : ' (48시간째 청구 기준)'), c.st === 'claimed' || c.st === 'denied'); }
   if(arr || c.kind === 'detain'){
-    box('영장이 발부되면 — 경찰 구속기간', fmtWhen(dayEnd(r.final || r.base)), r.final ? `담당 수사관에게 확인한 날짜 · 기본 10일째는 ${fmtDay(r.base)}` : '체포(구인)한 날을 1일째로 10일째 · 제외기간을 빼지 않은 가장 이른 날짜', detained);
-    if(onFinal && detained && r.ex && !r.final){ const y = el('div', 'cyel', `법원 서류 기간 ${r.ex}일을 빼면 ${fmtDay(r.full)}까지로 계산됩니다. 담당 수사관에게 확인한 뒤 누르세요.`);
+    box('영장 발부 — 경찰 구속기간', fmtWhen(dayEnd(r.final || r.base)), r.final ? `담당 수사관 확인 · 기본 만기 ${fmtDay(r.base)}` : '체포(구인)일 포함 10일 · 제외기간 미반영', detained);
+    if(onFinal && detained && r.ex && !r.final){ const y = el('div', 'cyel', `제외기간 ${r.ex}일 반영 시 ${fmtDay(r.full)}까지 — 담당 수사관 확인 후 누르세요`);
       y.appendChild(btn(`${fmtDay(r.full)}로 확인함`, 'block', () => onFinal(localIso(r.full).slice(0, 10)))); R.appendChild(y); }
-    R.appendChild(el('div', 'small muted', '만기일이 토·일·공휴일이어도 늘어나지 않습니다. 체포·구속적부심을 청구하면 만기가 달라지므로 담당 수사관에게 다시 확인하세요.'));
+    R.appendChild(el('div', 'small muted', '주말·공휴일이어도 연장 없음 · 적부심 청구 시 만기 재확인'));
     basisLine(R, basisList([...(c.kind === 'urgent' ? ['law.crpa.200-4'] : c.kind === 'detain' ? [] : ['law.crpa.200-2']), ...(c.kind === 'flag' ? ['law.crpa.213-2'] : []), 'law.crpa.201-2', 'law.crpa.202', 'law.crpa.203-2'])); }
-  else if(c.kind === 'sentence') box('구류 만기', c.time ? fmtWhen(new Date(r.due)) : fmtDay(new Date(r.due)), `시작한 날을 1일째로 ${c.days}일째` + (c.time ? '' : ' · 석방 시각은 관서 기준 확인'), true);
-  else box('벌금 미납자', fmtWhen(new Date(r.due)), '벌금을 다 내면 석방, 아니면 공소청 인계 · 자동 계산하지 않음', true);
+  else if(c.kind === 'sentence') box('구류 만기', c.time ? fmtWhen(new Date(r.due)) : fmtDay(new Date(r.due)), `시작일 포함 ${c.days}일` + (c.time ? '' : ' · 석방 시각은 관서 확인'), true);
+  else box('벌금 미납자', fmtWhen(new Date(r.due)), '완납 시 석방, 미납 시 공소청 인계 · 직접 입력한 일시', true);
 }
 /* 유치인 만기 자동 계산 — 등록·변경 양식. old: 고칠 일정 */
 function custodyForm(old, act){
   const c = {kind: 'flag', st: 'none', ...((old && old.custody) || {})}, f = el('div', 'card cform');
   const m = old ? old.person.match(/^(\S+)\s+(.+)$/) : null;
-  f.innerHTML = `<h2>${old ? '만기 상태·시각 변경' : '유치인 만기 자동 계산'}</h2>
-    <div id="cOffB"><label for="cOfficer">근무자 (등록·변경한 사람으로 남음)</label><input id="cOfficer" maxlength="20" placeholder="이름"></div>
+  f.innerHTML = `<h2>${old ? '상태·시각 변경' : '만기 자동 계산'}</h2>
+    <div id="cOffB"><label for="cOfficer">근무자</label><input id="cOfficer" maxlength="20" placeholder="이름"></div>
     <div class="row"><div><label for="cRoom">호실</label><input id="cRoom" maxlength="10" placeholder="예: 3"></div><div><label for="cName">가명 (실명 금지)</label><input id="cName" maxlength="20" placeholder="예: 김○○"></div></div>
     <label for="cKind">입감 근거</label><select id="cKind">${CUSTODY_KINDS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
-    <label for="cStart" id="cStartL"></label><input type="datetime-local" id="cStart"><div class="small muted" id="cStartS">입감 시각이 아닙니다. 일반인이 체포했으면 경찰이 인도받은 시각입니다.</div>
+    <label for="cStart" id="cStartL"></label><input type="datetime-local" id="cStart"><div class="small muted" id="cStartS">입감 시각 아님 · 일반인이 체포했으면 경찰 인도 시각</div>
     <div id="cSen" class="row"><div><label for="cDaysN">구류 일수</label><input type="number" id="cDaysN" min="1" max="29"></div><div><label for="cTime">석방 시각 (모르면 비움)</label><input type="time" id="cTime"></div></div>
-    <div id="cPlanB"><label for="cPlan">석방·인계 예정 일시 (담당자에게 확인)</label><input type="datetime-local" id="cPlan"></div>
-    <div id="cStB"><label>구속영장 진행 상태</label><div class="seg" id="cSeg"></div></div>
+    <div id="cPlanB"><label for="cPlan">석방·인계 예정 일시</label><input type="datetime-local" id="cPlan"></div>
+    <div id="cStB"><label>구속영장 상태</label><div class="seg" id="cSeg"></div></div>
     <div id="cClaimB"><label for="cClaim">영장 청구 일시</label><input type="datetime-local" id="cClaim"></div>
     <div id="cExB"><div class="row"><div><label for="cIn">법원 서류 접수일</label><input type="date" id="cIn"></div><div><label for="cOut">서류 반환일</label><input type="date" id="cOut"></div></div>
-      <label for="cFinal">담당 수사관에게 확인한 최종 만료일 (확인 전에는 비움)</label><input type="date" id="cFinal"></div>
+      <label for="cFinal">최종 만료일 (담당 수사관 확인 후 입력)</label><input type="date" id="cFinal"></div>
     <div id="cRes" aria-live="polite"></div>
     <label for="cMemo">메모</label><input id="cMemo" maxlength="200" placeholder="담당 수사관 부서 등">`;
   const $f = id => f.querySelector('#' + id), MAP = {cStart: 'start', cDaysN: 'days', cTime: 'time', cPlan: 'plan', cClaim: 'claim', cIn: 'in', cOut: 'out', cFinal: 'final'};
   $f('cOffB').hidden = !STORE.officer; if(STORE.officer) $f('cOfficer').value = STORE.officer();
   $f('cRoom').value = m ? m[1] : ''; $f('cName').value = m ? m[2] : old ? old.person : ''; $f('cMemo').value = old ? old.memo || '' : '';
   $f('cKind').value = c.kind; Object.entries(MAP).forEach(([id, k]) => { $f(id).value = c[k] || ''; });
-  const save = btn(old ? '변경 저장' : '등록하고 알림 받기', 'primary block', () => {
+  const save = btn(old ? '저장' : '등록', 'primary block', () => {
     const name = $f('cName').value.trim(), raw = $f('cRoom').value.replace(/\s/g, ''), room = /^\d+$/.test(raw) ? raw + '호실' : raw, r = custodyDue(c);
     const stop = (id, t) => { toast(t, true); $f(id).focus(); };
     if(STORE.officer && !$f('cOfficer').value.trim()) return stop('cOfficer', '근무자 이름을 입력하세요.');
@@ -845,7 +845,7 @@ function custodyForm(old, act){
     const x = {person: `${room} ${name}`, reason: r.reason, due: r.due, memo: $f('cMemo').value.trim(), custody: {...c}};
     save.disabled = true;
     act((STORE.officer ? STORE.setOfficer($f('cOfficer').value.trim()) : Promise.resolve()).then(() => old ? STORE.update(old.id, x) : STORE.add(x))
-      .then(() => toast(old ? '변경했습니다' : '등록했습니다. 때가 되면 맨 위에 알립니다.'), e => { save.disabled = false; throw e; }));
+      .then(() => toast(old ? '변경했습니다' : '등록했습니다'), e => { save.disabled = false; throw e; }));
   });
   const draw = () => {
     const arr = ARREST_KINDS.includes(c.kind), detained = c.kind === 'detain' || (arr && c.st === 'issued');
@@ -869,9 +869,9 @@ function renderSched(){
   const list = STORE.list(), old = NAV.edit && list.find(x => x.id === NAV.edit && x.custody), auto = AUTO_REASONS.includes(NAV.prefill);
   if(old){ v.appendChild(custodyForm(old, act)); return; }
   const fold = (t, open) => { const d = el('details', 'card fold2'); d.open = open; d.appendChild(el('summary', '', t)); v.appendChild(d); return d; };
-  fold('➕ 유치인 만기 자동 계산 — 체포·구속·구류', auto || (!NAV.prefill && !list.some(x => x.status === 'planned'))).appendChild(custodyForm(null, act));
+  fold('➕ 만기 자동 계산', auto || (!NAV.prefill && !list.some(x => x.status === 'planned'))).appendChild(custodyForm(null, act));
   const form = el('div'); form.innerHTML = `
-    ${STORE.officer ? '<label>근무자 (등록·완료 처리자로 남음)</label><input id="sOfficer" maxlength="20" placeholder="이름">' : ''}
+    ${STORE.officer ? '<label>근무자</label><input id="sOfficer" maxlength="20" placeholder="이름">' : ''}
     <label>유치인 (가명·호실)</label><input id="sPerson" maxlength="40" placeholder="예: 3호실 김○○">
     <label>출감 사유</label><select id="sReason">${['일시출감', '최종 출감', '기타'].map(k => `<optgroup label="${k}">` +
       D.schedule_reasons.filter(r => r.kind === k).map(r => `<option value="${r.key}">${r.label}</option>`).join('') + '</optgroup>').join('')}</select>
@@ -883,8 +883,8 @@ function renderSched(){
     <label>메모</label><input id="sMemo" maxlength="200" placeholder="장소·인수 기관 등">
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="sAdd">등록</button>
       ${'Notification' in window && Notification.permission !== 'granted' ? '<button class="btn" id="sNotif">🔔 알림 허용</button>' : ''}</div>
-    <div class="small muted" style="margin-top:6px">하루 전·당일·2시간 전·지남을 맨 위 알림으로 표시합니다. 일정은 ${STORE.where}에만 저장됩니다.</div>`;
-  fold('➕ 그 밖의 출감 일정 — 실질심사·조사·병원·송치', !!NAV.prefill && !auto).appendChild(form);
+    <div class="small muted" style="margin-top:6px">하루 전·당일·2시간 전·지남에 알림 · ${STORE.where}에만 저장</div>`;
+  fold('➕ 그 밖의 출감 일정', !!NAV.prefill && !auto).appendChild(form);
   const off = $('#sOfficer'); if(off) off.value = STORE.officer();
   const reason = $('#sReason'); if(NAV.prefill){ reason.value = NAV.prefill; }
   const sync = () => { const r = REASONS[reason.value] || {}; $('#cH48').hidden = r.calc !== 'h48'; $('#cDays').hidden = r.calc !== 'days';
@@ -913,10 +913,10 @@ function renderSched(){
     const c = el('div', 'sure'); c.appendChild(el('div', '', text)); const o = el('div', 'ops');
     choices.forEach(([t, cls, fn]) => o.appendChild(btn(t, cls, fn))); o.appendChild(btn('닫기', '', () => c.remove())); c.appendChild(o); host.appendChild(c); o.firstChild.focus(); };
   if(STORE.officer && !STORE.officer() && items.length){
-    const c = el('div', 'card'); c.innerHTML = '<label for="qOfficer">근무자 이름 — 완료·변경·삭제하려면 먼저 입력하세요</label><div class="search"><input id="qOfficer" maxlength="20" placeholder="이름"></div>';
+    const c = el('div', 'card'); c.innerHTML = '<label for="qOfficer">근무자 이름 (완료·변경·삭제에 필요)</label><div class="search"><input id="qOfficer" maxlength="20" placeholder="이름"></div>';
     c.querySelector('.search').appendChild(btn('저장', 'primary', () => { const n = $('#qOfficer').value.trim(); if(n) act(STORE.setOfficer(n)); else toast('근무자 이름을 입력하세요.', true); })); v.prepend(c); }
   const box = el('div', 'card');
-  if(people.length > 1 || who){ box.appendChild(el('h3', 'glabel', '피의자별로 보기')); const w = el('div', 'people');
+  if(people.length > 1 || who){ box.appendChild(el('h3', 'glabel', '피의자별')); const w = el('div', 'people');
     const chip = (t, name, l) => { const n = live(l).length, lv = live(l).sort((x, y) => alertRank(x) - alertRank(y))[0];
       const b = btn('', 'pchip ' + (who === name ? 'on ' : '') + (lv && lv.alert ? lv.level : ''), () => { NAV = {...NAV, who: name}; history.replaceState(NAV, ''); render(); });
       b.appendChild(el('span', '', t)); b.appendChild(el('small', '', n ? `${n}건` : '완료')); b.setAttribute('aria-pressed', who === name); w.appendChild(b); };
@@ -945,8 +945,8 @@ function renderSched(){
     const setStatus = st => act(STORE.update(s.id, {status: st}));
     if(s.status === 'planned'){
       if(s.custody) btn('✏️ 상태·시각 변경', '', () => go({tab: 'sched', edit: s.id}));
-      btn(s.kind === '일시출감' || s.kind === '기타' ? '완료' : '🏁 출감 완료', 'primary', () => confirmIn(it, '마쳤나요? 기록을 남기거나 바로 지울 수 있습니다. 지우면 되돌릴 수 없습니다.',
-        [['✔ 완료로 남기기', 'primary', () => setStatus('done')], ['🗑 완료하고 삭제', 'danger', () => act(erase([s]))]])); btn('취소', '', () => setStatus('cancelled'));
+      btn(s.kind === '일시출감' || s.kind === '기타' ? '완료' : '🏁 출감 완료', 'primary', () => confirmIn(it, '완료 처리할까요? 삭제하면 되돌릴 수 없습니다.',
+        [['✔ 완료', 'primary', () => setStatus('done')], ['🗑 삭제', 'danger', () => act(erase([s]))]])); btn('취소', '', () => setStatus('cancelled'));
       if(!s.custody) btn('변경', '', () => { if(it.querySelector('.chg')) return; const box = el('div', 'chg'); const di = el('input'); di.type = 'datetime-local'; di.value = s.due;
         const ok = el('button', 'btn primary', '저장'); ok.onclick = () => { if(di.value) act(STORE.update(s.id, {due: di.value})); };
         box.appendChild(di); box.appendChild(ok); it.appendChild(box); di.focus(); });
@@ -957,9 +957,9 @@ function renderSched(){
     box.appendChild(it);
   });
   const closed = mine.filter(s => s.status !== 'planned');
-  if(who){ const w = el('div'); w.appendChild(btn(`🏁 ${who} 출감 완료 — 모두 삭제`, 'block', () => confirmIn(w, `${who}의 일정 ${mine.length}건을 모두 지웁니다. 되돌릴 수 없습니다.`,
+  if(who){ const w = el('div'); w.appendChild(btn(`🗑 ${who} 일정 모두 삭제`, 'block', () => confirmIn(w, `${who} 일정 ${mine.length}건을 삭제할까요? 되돌릴 수 없습니다.`,
     [['🗑 모두 삭제', 'danger', () => act(erase(mine))]]))); box.appendChild(w); }
-  else if(closed.length){ const w = el('div'); w.appendChild(btn(`🗑 완료·취소한 일정 ${closed.length}건 모두 삭제`, 'block', () => confirmIn(w, `완료·취소한 일정 ${closed.length}건을 지웁니다. 되돌릴 수 없습니다.`,
+  else if(closed.length){ const w = el('div'); w.appendChild(btn(`🗑 지난 일정 ${closed.length}건 모두 삭제`, 'block', () => confirmIn(w, `완료·취소한 일정 ${closed.length}건을 삭제할까요? 되돌릴 수 없습니다.`,
     [['🗑 모두 삭제', 'danger', () => act(erase(closed))]]))); box.appendChild(w); }
   v.appendChild(box);
 }
