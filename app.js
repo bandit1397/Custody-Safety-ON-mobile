@@ -723,6 +723,7 @@ const alertFold = {
   get(){ try { return JSON.parse(sessionStorage.getItem('cso.alertfold')) || []; } catch(e){ return []; } },
   set(keys){ try { sessionStorage.setItem('cso.alertfold', JSON.stringify(keys)); } catch(e){ /* 저장 못 하면 펼친 채로 */ } },
 };
+let CALM_OPEN = false;   // 임박한 일정이 없을 때 '펼치기'로 다음 일정 보기
 /* 맨 위 알림 — 첫 화면에서는 가장 급한 사람을 크게(접을 수 있음), 다른 화면에서는 한 줄로 */
 function refreshAlerts(){
   const all = annotated().filter(s => s.status === 'planned'), items = all.filter(s => s.alert).sort((a, b) => alertRank(a) - alertRank(b));
@@ -730,10 +731,19 @@ function refreshAlerts(){
   const big = home && !items.every(s => kept.includes(alertKey(s)));
   cnt.hidden = !items.length; cnt.textContent = items.length;
   document.title = items.length ? `${items[0].level === 'red' ? '⛔' : '⏰'} 출감 알림 ${items.length}건 — 유치안심ON` : '유치안심ON 절차 안내';
-  bar.replaceChildren(); bar.hidden = !items.length && !(all.length && home);
+  bar.replaceChildren(); bar.hidden = !items.length && !home;
   if(bar.hidden) return;
   const open = (cls, who) => { const b = el('button', cls); b.type = 'button'; b.onclick = () => { if(NAV.tab !== 'sched' || (NAV.who || '') !== who) go({tab: 'sched', who}); }; return b; };
-  if(!items.length){ bar.className = 'alertbar calm'; const b = open('amain', ''); b.textContent = `✅ 임박한 일정 없음 · 다음: ${all[0].person} ${fmtWhen(new Date(all[0].due))}`; bar.appendChild(b); return; }
+  if(!items.length){   // 첫 화면에는 항상 표시 — 일정이 없으면 등록 버튼, 있으면 접기·펼치기
+    const b = open('amain', ''), more = CALM_OPEN && all.length; bar.className = 'alertbar calm ' + (more ? 'big' : 'slim');
+    b.textContent = all.length ? '✅ 임박한 출감 없음' + (more ? '' : ` · 다음: ${all[0].person} ${fmtWhen(new Date(all[0].due))}`) : '✅ 등록된 출감 일정이 없습니다';
+    const f = all.length ? btn(more ? '접기 ▴' : '펼치기 ▾', 'afold', () => { CALM_OPEN = !CALM_OPEN; refreshAlerts(); $('#alertBar .afold').focus(); })
+      : btn('➕ 만기 등록', 'afold', () => go({tab: 'sched', prefill: 'deadline48'}));
+    if(all.length){ f.setAttribute('aria-expanded', !!more); f.setAttribute('aria-label', '출감 일정 ' + (more ? '접기' : '펼치기')); }
+    const h = more ? el('div', 'ahead') : bar; h.appendChild(b); h.appendChild(f); if(more) bar.appendChild(h);
+    if(more){ all.slice(0, 3).forEach(x => { const r = open('arow none', x.person); r.appendChild(el('b', '', x.person)); r.appendChild(el('span', '', `${x.label.replace(/ \(.*\)$/, '')} · ${fmtWhen(new Date(x.due))} · ${x.left}`)); bar.appendChild(r); });
+      if(all.length > 3){ const m = open('more', ''); m.textContent = `외 ${all.length - 3}건 — 모두 보기 ▸`; bar.appendChild(m); } }
+    return; }
   const s = items[0], rest = items.length - 1, cut = leftOf(s).split(' — '), short = x => x.label.replace(/ \(.*\)$/, ''), time = x => leftOf(x).split(' — ').pop().replace('⛔ ', '');
   const main = open('amain', big || !rest ? s.person : ''), top = el('span', 'atop'); bar.className = `alertbar ${s.level} ${big ? 'big' : 'slim'}`;
   const fold = btn(big ? '접기 ▴' : '펼치기 ▾', 'afold', () => { alertFold.set(big ? items.map(alertKey) : []); refreshAlerts(); $('#alertBar .afold').focus(); });
