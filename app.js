@@ -503,9 +503,11 @@ function renderRun(){
     c.appendChild(acts);
   }
   if(s.refs.length){ const rb = el('div', 'refs'); const box = el('div');
-    s.refs.forEach(r => { const chip = el('button', 'ref', `📘 ${r.doc} ${r.where}`); chip.type = 'button';
+    s.refs.forEach(r => { const chip = el('button', 'ref', `📘 ${r.doc} ${r.where}${r.img ? ' · 원본' : ''}`); chip.type = 'button';
       chip.onclick = () => { const on = !chip.classList.contains('on'); rb.querySelectorAll('.ref').forEach(x => x.classList.remove('on')); box.innerHTML = '';
-        if(on){ chip.classList.add('on'); const w = el('div', 'orig'); w.appendChild(el('p', '', r.text)); w.appendChild(el('div', 'src', `${r.doc} ${r.where} · 관서 자료 (이 PC 에만 있음)`)); box.appendChild(w); } };
+        if(on){ chip.classList.add('on'); const w = el('div', 'orig'); w.appendChild(el('p', '', r.text));
+          if(r.img){ const a = el('a', 'page'); a.href = 'office/pages/' + r.img; a.target = '_blank'; a.rel = 'noopener'; const im = el('img'); im.src = a.href; im.alt = `${r.doc} ${r.where} 원본`; a.appendChild(im); a.appendChild(el('span', '', '🔍 원본 크게 보기·인쇄')); w.appendChild(a); }
+          w.appendChild(el('div', 'src', `${r.doc} ${r.where} · 관서 자료 (이 PC 에만 있음)`)); box.appendChild(w); } };
       rb.appendChild(chip); });
     c.appendChild(rb); c.appendChild(box); }
   basisLine(c, s.basis);

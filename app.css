@@ -166,6 +166,7 @@ details.duty>summary{cursor:pointer;list-style:none}details.duty>summary::-webki
 .orig{margin-top:6px;background:#fff;border:1px solid #c9d8f5;border-radius:6px;padding:6px 10px;color:#1f2937;max-height:60vh;overflow:auto;white-space:normal}
 .orig p{white-space:pre-line;margin:5px 0;line-height:1.55;font-size:14px}
 .orig p.hit{background:#fff3c4;border-left:3px solid #e0a800;padding:3px 7px;font-weight:600}
+.orig .page{display:block;margin:6px 0;text-align:center;font-weight:700}.orig .page img{display:block;width:100%;border:1px solid #c9d8f5;border-radius:4px;margin-bottom:4px}
 .orig .src{font-size:11.5px;color:#6b7280;margin-top:4px}
 .faq{display:flex;flex-direction:column;gap:6px;margin-top:6px}.faq .btn{text-align:left;font-size:14px;padding:9px 12px}
 /* 체크리스트 단계 — 한 단계 안의 할 일 */
