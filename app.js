@@ -4,6 +4,7 @@
    절차 데이터(data.js)는 tools/build_mobile.py 가 rules/*.yaml 에서 만듭니다 (PC 는 /app/data.js). */
 'use strict';
 const D = window.CSO;
+const LAWS = window.CSO_LAWS || [];   // 법령 원문 (laws.js)
 const $ = s => document.querySelector(s);
 const PROCS = D.procedures;
 const ORDER = D.menu.flatMap(g => g.items);
@@ -28,7 +29,7 @@ function dutyList(st){
 }
 function basisList(ids){
   return (ids || []).map(id => D.basis[id]).filter(Boolean)
-    .map(b => ({title: b.title, article: b.article, summary: b.summary, status: b.verified ? '검증됨' : '검증 전'}));
+    .map(b => ({title: b.title, article: b.article, summary: b.summary, status: b.verified ? '검증됨' : '검증 전', ref: b.ref || null}));
 }
 /* 관서 매뉴얼 (PC 프로그램에서 등록한 것만 있음 — 휴대폰 앱에는 없음) */
 function customList(key){
@@ -124,7 +125,9 @@ function basisLine(parent, basis){
   const b = el('div', 'bas');
   if(!basis.length){ b.appendChild(el('span', '', '근거 미등록 — 관서 매뉴얼 확인')); parent.appendChild(b); return; }
   b.appendChild(document.createTextNode('근거 '));
-  basis.forEach(x => { const s = el('span', '', `${x.title} ${x.article}` + (x.status !== '검증됨' ? ` (${x.status})` : '')); s.title = x.summary; b.appendChild(s); });
+  basis.forEach(x => { const s = el('span'), t = `${x.title} ${x.article}` + (x.status !== '검증됨' ? ` (${x.status})` : ''); s.title = x.summary;
+    if(x.ref && LAWS.length){ const a = el('button', '', t); a.type = 'button'; a.onclick = () => go({tab: 'law', ...x.ref, art: x.ref.no}); s.appendChild(a); } else s.textContent = t;
+    b.appendChild(s); });
   parent.appendChild(b);
 }
 /* ── 질문·답변 카드 (PC guide.html 과 휴대폰 app.js 공통 — 고치면 둘 다) ── */
@@ -143,9 +146,9 @@ function origView(c){
 }
 /* 원문 상자 → 법령 탭에서 앞뒤 조문까지 보기 */
 function lawLink(w, o){
-  if(!o || !o.no || !(D.laws || []).length) return;
+  if(!o || !o.no || !LAWS.length) return;
   const b = el('button', 'lawlink', '📜 법령 탭에서 전체 보기 ▸'); b.type = 'button';
-  b.onclick = e => { e.preventDefault(); e.stopPropagation(); go({tab: 'law', art: o.no, hits: o.hits || []}); };
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); go({tab: 'law', law: o.law || 'custody', art: o.no, hits: o.hits || []}); };
   w.appendChild(b);
 }
 function citeChips(li, cites){
@@ -206,7 +209,7 @@ function docsList(docs){ const ul = el('ul', 'docs'); docs.forEach(x => ul.appen
 const HOME = {tab: 'home', run: null, depth: 0};
 let NAV;
 function go(patch){
-  NAV = {...NAV, prefill: '', q: '', topic: '', art: '', hits: [], lq: '', ...patch, depth: NAV.depth + 1};
+  NAV = {...NAV, prefill: '', q: '', topic: '', law: '', art: '', hits: [], lq: '', ...patch, depth: NAV.depth + 1};
   history.pushState(NAV, ''); render();
 }
 function back(){ if(NAV.depth > 0) history.back(); }
@@ -564,35 +567,77 @@ function renderSched(){
   v.appendChild(box);
 }
 
-/* ══════════════ 법령 — 인터넷 없이 보는 조문 원문 ══════════════ */
+/* ══════════════ 법령 — 인터넷 없이 보는 조문 원문 ══════════════
+   처음에는 업무 관련 조문만, 법령을 고르면 전체를 장·절 순서로, 검색은 전체 법령에서. */
+const LAW_LIMIT = 40;
+function lawNo(q){ const m = q.replace(/\s/g, '').match(/^제?(\d+)조?(?:의(\d+))?(?:조)?$/); return m ? m[1] + (m[2] ? '의' + m[2] : '') : ''; }
+/* 검색어 → [{bk, arts}] — '제91조'는 조문 번호로, 낱말은 모두 들어 있는 조문 (제목에 있으면 먼저) */
+function lawSearch(q, key){
+  const no = lawNo(q), words = q.split(/\s+/).map(qnorm).filter(Boolean);
+  return LAWS.filter(bk => !key || bk.key === key).map(bk => {
+    const arts = bk.articles.filter(a => no ? a.no === no : words.every(w => qnorm(a.paras.join(' ')).includes(w)));
+    if(!no){ const r = a => (words.every(w => qnorm(a.head).includes(w)) ? 0 : 2) + (bk.related.includes(a.no) ? 0 : 1);
+      arts.sort((a, b) => r(a) - r(b)); }
+    return {bk, arts};
+  }).filter(x => x.arts.length);
+}
+function lawCard(bk, a, open, words){
+  const d = el('details', 'card law'); d.id = `art-${bk.key}-${a.no}`;
+  d.appendChild(el('summary', '', a.head));
+  const fill = () => { if(d.dataset.full) return; d.dataset.full = 1;
+    const w = el('div', 'orig'), here = NAV.art === a.no && NAV.law === bk.key;
+    if(a.path) w.appendChild(el('div', 'src', a.path));
+    a.paras.forEach((p, i) => w.appendChild(el('p', (here && (NAV.hits || []).includes(i)) || (words && words.some(x => qnorm(p).includes(x))) ? 'hit' : '', p)));
+    w.appendChild(el('div', 'src', `${bk.title} ${bk.version} · ${bk.retrieved} 받음`));
+    d.appendChild(w); };
+  d.ontoggle = () => { if(d.open) fill(); };
+  if(open){ fill(); d.open = true; }
+  return d;
+}
 function renderLaw(){
   head('법령', '인터넷 없이 보는 원문');
-  const books = D.laws || [];
-  const f = el('form', 'search'); const inp = el('input'); inp.placeholder = '조문 검색 예: 신체검사, 접견, 제22조'; inp.value = NAV.lq || '';
+  if(!LAWS.length){ view.appendChild(el('div', 'card', '등록된 법령 원문이 없습니다.')); return; }
+  const f = el('form', 'search'), inp = el('input'); inp.placeholder = '검색 예: 접견, 보호유치실, 제91조'; inp.value = NAV.lq || '';
   f.appendChild(inp); f.appendChild(el('button', '', '🔍')); view.appendChild(f);
-  const list = el('div'); view.appendChild(list);
+  const tabs = el('div', 'lawtabs'), list = el('div'); view.appendChild(tabs); view.appendChild(list);
+  const pick = key => { NAV = {...NAV, law: key, art: null, hits: null, lq: inp.value}; history.replaceState(NAV, ''); draw(); };
   const draw = () => {
-    const q = qnorm(inp.value); list.innerHTML = '';
-    books.forEach(bk => {
-      const arts = bk.articles.filter(a => !q || qnorm(a.paras.join(' ')).includes(q));
-      list.appendChild(el('h3', 'glabel', `${bk.title} · ${arts.length}개 조문` + (q ? ' (검색 결과)' : '')));
-      arts.forEach(a => {
-        const d = el('details', 'card law'); d.id = 'art-' + a.no;
-        d.appendChild(el('summary', '', a.head));
-        const w = el('div', 'orig');
-        a.paras.forEach((p, i) => { const hit = (NAV.art === a.no && (NAV.hits || []).includes(i)) || (q && qnorm(p).includes(q));
-          w.appendChild(el('p', hit ? 'hit' : '', p)); });
-        w.appendChild(el('div', 'src', bk.source));
-        d.appendChild(w); list.appendChild(d);
-        if(NAV.art === a.no || (q && arts.length <= 3)) d.open = true;
+    const q = inp.value.trim(); list.innerHTML = ''; tabs.innerHTML = '';
+    [{key: '', short: q ? '전체 법령' : '업무 관련'}, ...LAWS].forEach(x => { const b = el('button', (NAV.law || '') === x.key ? 'on' : '', x.short);
+      b.type = 'button'; b.onclick = () => pick(x.key); tabs.appendChild(b); });
+    if(qnorm(q).length >= 2 || lawNo(q)){
+      const found = lawSearch(q, NAV.law), n = found.reduce((s, x) => s + x.arts.length, 0), words = lawNo(q) ? null : q.split(/\s+/).map(qnorm).filter(Boolean);
+      if(!n) list.appendChild(el('div', 'card', '찾는 조문이 없습니다. 다른 낱말로 검색해 보세요.'));
+      found.forEach(({bk, arts}) => {
+        list.appendChild(el('h3', 'glabel', `${bk.title} · ${arts.length}개 조문`));
+        arts.slice(0, LAW_LIMIT).forEach(a => list.appendChild(lawCard(bk, a, n <= 3, words)));
+        if(arts.length > LAW_LIMIT) list.appendChild(el('div', 'small', `${arts.length - LAW_LIMIT}개 더 있음 — 낱말을 더 넣어 좁혀 보세요.`));
       });
+      return;
+    }
+    const bk = LAWS.find(x => x.key === NAV.law);
+    if(!bk){
+      LAWS.forEach(b => { list.appendChild(el('h3', 'glabel', `${b.title} · 관련 ${b.related.length}개 / 전체 ${b.articles.length}개`));
+        b.articles.filter(a => b.related.includes(a.no)).forEach(a => list.appendChild(lawCard(b, a))); });
+      return;
+    }
+    list.appendChild(el('h3', 'glabel', `${bk.title} · 전체 ${bk.articles.length}개 조문`));
+    list.appendChild(el('div', 'small', `${bk.version} · ${bk.retrieved} 받음 · 부칙·별표·서식 제외`));
+    const groups = []; bk.articles.forEach(a => { const g = groups[groups.length - 1]; if(g && g.path === a.path) g.arts.push(a); else groups.push({path: a.path, arts: [a]}); });
+    groups.forEach(g => {
+      const open = g.arts.some(a => a.no === NAV.art), cards = () => g.arts.map(a => lawCard(bk, a, a.no === NAV.art));
+      if(groups.length === 1){ cards().forEach(c => list.appendChild(c)); return; }
+      const d = el('details', 'lawgrp'); d.appendChild(el('summary', '', `${g.path || '총칙'} (${g.arts.length})`));
+      const fill = () => { if(!d.dataset.full){ d.dataset.full = 1; cards().forEach(c => d.appendChild(c)); } };
+      d.ontoggle = () => { if(d.open) fill(); };
+      if(open){ fill(); d.open = true; }
+      list.appendChild(d);
     });
-    if(!books.length) list.appendChild(el('div', 'card', '등록된 법령 원문이 없습니다.'));
   };
   inp.oninput = draw;
   f.onsubmit = e => { e.preventDefault(); NAV = {...NAV, lq: inp.value}; history.replaceState(NAV, ''); draw(); };
   draw();
-  if(NAV.art) setTimeout(() => { const t = document.getElementById('art-' + NAV.art); const h = t && (t.querySelector('.hit') || t);
+  if(NAV.art) setTimeout(() => { const t = document.getElementById(`art-${NAV.law}-${NAV.art}`), h = t && (t.querySelector('.hit') || t);
     if(h) h.scrollIntoView({block: 'center'}); }, 50);
 }
 
