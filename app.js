@@ -77,7 +77,8 @@ function terms(q){
   return [...out];
 }
 function route(q){
-  return ORDER.map((k, i) => { const p = PROCS[k]; const s = (p.keywords || []).filter(kw => q.includes(kw)).length;
+  const qn = qnorm(q);   // 띄어쓰기를 안 해도 찾음
+  return ORDER.map((k, i) => { const p = PROCS[k]; const s = new Set((p.keywords || []).map(kw => kw.replace(/ /g, '')).filter(kw => qn.includes(kw))).size;
     return {k, i, score: s * (p.weight || 1)}; }).filter(x => x.score).sort((a, b) => b.score - a.score || a.i - b.i).map(x => x.k);
 }
 function search(q, limit = 6){
@@ -109,6 +110,43 @@ function paraSearch(q, limit = 3){
   return D.qa.paras.map(p => [[...words].reduce((s, w) => s + (p.text.includes(w) ? w.length : 0), 0), p])
     .filter(x => x[0] >= 4).sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => x[1])
     .map(p => ({label: p.label, text: p.text, original: {paras: D.qa.paras.filter(x => x.no === p.no).map(x => x.text), hits: [p.i], source: D.qa.source, no: p.no}}));
+}
+
+/* ── 대화창 답 고르기 (rules/chat.yaml) ──
+   짧은 답 → 질문·답변(qa) → 절차 첫 단계 → 앞 질문에 이어서 → 없음. 등록된 것만 답하고 지어내지 않습니다.
+   위급 상황 낱말이 있으면 다른 답보다 위급 절차가 먼저 나갑니다. */
+const CHAT = D.chat || {examples: [], answers: []};
+const ANSWER = Object.fromEntries(CHAT.answers.map(a => [a.id, a]));
+const CRISIS = new Set(['emergency', 'self_harm', 'escape', 'disturbance', 'fire', 'outage']);
+const chatNorm = q => qnorm(q).replace(/만약|예약|계약|약속|약간/g, '');
+function chatMatch(qn, prev){
+  return CHAT.answers.map((a, i) => {
+    if(a.not.some(w => qn.includes(w))) return null;
+    const ok = a.match.filter(alt => alt.every(ws => ws.some(w => qn.includes(w))));
+    if(!ok.length) return null;
+    const near = prev && (a.after || []).some(x => x === prev.id || x === prev.p) ? 50 : 0;
+    return {a, i, s: (a.priority || 1) * 100 + near};
+  }).filter(Boolean).sort((x, y) => y.s - x.s || x.i - y.i).map(x => x.a)[0] || null;
+}
+const shortAnswer = a => ({kind: 'short', id: a.id, p: a.p || '', a});
+/* prev: 바로 앞 답 {id, p} — "그럼 몇 번까지요?" 처럼 이어서 묻는 말을 앞 주제와 함께 찾음 */
+function chatAnswer(q, prev){
+  const qn = chatNorm(q), topics = qaMatch(q), hit = chatMatch(qn, prev), routes = route(q);
+  const top = routes[0], alarm = CRISIS.has(top) && CHAT.answers.find(a => a.main && a.p === top);
+  const same = D.qa && D.qa.topics.find(t => qnorm(t.q) === qnorm(q));   // 등록된 질문을 그대로 누른 경우
+  if(same) return {kind: 'topic', t: same, p: (same.procs[0] || {}).key || ''};
+  if(alarm && !(hit && (hit.over || hit.p === top))) return shortAnswer(alarm);
+  if(hit) return shortAnswer(hit);
+  if(/제?\d+조/.test(qn)) return {kind: 'law', lq: q.match(/제?\s*\d+\s*조(\s*의\s*\d+)?/)[0].replace(/\s/g, ''), p: ''};
+  if(topics.length) return {kind: 'topic', t: topics[0], p: (topics[0].procs[0] || {}).key || ''};
+  if(routes.length) return {kind: 'proc', p: top, others: routes.slice(1, 3)};
+  if(prev && prev.p && PROCS[prev.p]){
+    for(const w of PROCS[prev.p].keywords.slice(0, 2)){
+      const alone = chatMatch(chatNorm(w), prev), h = chatMatch(chatNorm(w) + qn, prev);
+      if(h && h !== alone && h.id !== prev.id) return {...shortAnswer(h), joined: PROCS[prev.p].title};
+    }
+  }
+  return {kind: 'none', p: prev ? prev.p : ''};
 }
 
 /* ══════════════ 화면 — 한 화면에 한 단계, ◀ 전단계 · 🏠 홈 ══════════════
@@ -227,11 +265,12 @@ function setProgress(frac){ const p = $('#prog'); p.hidden = frac == null; if(fr
 
 function render(){
   $('#back').style.visibility = NAV.depth > 0 ? 'visible' : 'hidden';
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === NAV.tab || (b.dataset.tab === 'home' && ['chat', 'search'].includes(NAV.tab))));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === NAV.tab || (b.dataset.tab === 'home' && ['chat', 'search', 'talk'].includes(NAV.tab))));
   view.innerHTML = ''; bar.innerHTML = ''; bar.hidden = true; setProgress(null);
-  ({home: renderHome, chat: renderRun, search: renderSearch, sched: renderSched, info: renderInfo, law: renderLaw}[NAV.tab] || renderHome)();
+  ({home: renderHome, chat: renderRun, talk: renderTalk, search: renderSearch, sched: renderSched, info: renderInfo, law: renderLaw}[NAV.tab] || renderHome)();
   document.body.classList.toggle('hasbar', !bar.hidden);
   $('main').scrollTop = 0;
+  if(NAV.tab === 'talk') lastQuestion();
 }
 
 /* ── 홈 ── */
@@ -243,7 +282,7 @@ function searchBox(value){
 }
 function renderHome(){
   head('유치안심ON', '업무 절차 안내');
-  view.appendChild(searchBox());
+  view.appendChild(askCard());
   const run = NAV.run;
   if(run){
     const r = flow(run.p, run.answers); const c = el('div', 'resume');
@@ -279,7 +318,7 @@ function faqList(title){
 }
 
 /* 가능(초록)·불가(빨강)·관서 확인 전(노랑) 상자 */
-const BOX = {ok: ['✅', '규칙상 가능'], no: ['⛔', '받거나 허가하지 않음'], ask: ['🟡', '관서 확인 전 — 아직 정해진 기준이 아님']};
+const BOX = {ok: ['✅', '규칙상 가능'], no: ['⛔', '받거나 허가하지 않음'], ask: ['🟡', '관서 확인 전 — 아직 정해진 기준이 아님'], warn: ['⚠️', '주의']};
 function ruleBox(b){
   const w = el('div', 'rbox ' + b.kind); w.appendChild(el('b', '', `${BOX[b.kind][0]} ${b.title || BOX[b.kind][1]}`));
   const ul = el('ul'); b.items.forEach(t => ul.appendChild(el('li', '', t))); w.appendChild(ul); return w;
@@ -431,6 +470,125 @@ function renderFinish(r, run){
   bar.hidden = false; bar.appendChild(btn('◀ 이전', '', back));
   if(run.parent) bar.appendChild(btn(`↩ ${flow(run.parent.p, run.parent.answers).title}(으)로`, 'go wide', () => go({run: run.parent})));
   bar.appendChild(btn('🏠 처음으로', run.parent ? '' : 'primary wide', () => go({tab: 'home', run: null})));
+}
+
+/* ── 대화창 ── 질문 문구는 이 창이 열려 있는 동안만 기억합니다 (sessionStorage). 남기기를 누른 질문만 저장합니다. */
+const TALK_KEY = 'cso.talk';
+let TALK = [];
+try { TALK = JSON.parse(sessionStorage.getItem(TALK_KEY)) || []; } catch(e){ TALK = []; }
+function keepTalk(){ TALK = TALK.slice(-30); try { sessionStorage.setItem(TALK_KEY, JSON.stringify(TALK)); } catch(e){ /* 저장 공간 없음 — 화면에는 그대로 보임 */ } }
+function ask(q, id){ TALK.push(id ? {q, id} : {q}); keepTalk(); if(NAV.tab === 'talk') render(); else go({tab: 'talk'}); }
+function askForm(hint){
+  const f = el('form', 'askform'), i = el('input'); i.placeholder = hint; i.maxLength = 200; i.enterKeyHint = 'send'; i.setAttribute('aria-label', '질문');
+  f.appendChild(i); f.appendChild(el('button', '', '질문'));
+  f.onsubmit = e => { e.preventDefault(); const q = i.value.trim(); if(q) ask(q); else i.focus(); };
+  return f;
+}
+function askCard(){
+  const c = el('div', 'askcard'); c.appendChild(el('b', '', '🤖 무엇을 도와드릴까요?')); c.appendChild(askForm('예: 가족이 빵을 사 왔어요'));
+  const s = el('div', 'sugs'); CHAT.examples.forEach(id => s.appendChild(chip(ANSWER[id].q, () => ask(ANSWER[id].q, id)))); c.appendChild(s);
+  if(TALK.length) c.appendChild(btn('💬 하던 대화 이어보기', 'block', () => go({tab: 'talk'})));
+  return c;
+}
+function chip(text, fn){ const b = el('button', '', text); b.type = 'button'; b.onclick = fn; return b; }
+function lawName(b){ const law = b.ref && LAWS.find(x => x.key === b.ref.law); return (law ? law.short : b.title) + ' ' + (b.short || b.article.replace(/ ?\(.*$/, '')); }
+function reply(r, q){
+  const m = el('div', 'bot' + (r.a && r.a.urgent ? ' urgent' : '')), acts = el('div', 'botacts');
+  const say = t => m.appendChild(el('div', 'say', t));
+  const list = items => { if(items.length){ const o = el('ol'); items.forEach(t => o.appendChild(el('li', '', t))); m.appendChild(o); } };
+  const act = (label, cls, fn) => acts.appendChild(btn(label, cls, fn));
+  const start = k => act(`▶ ${PROCS[k].title.replace(/ \(.*\)$/, '')} 시작`, 'primary', () => startRun(k, {}));
+  const source = ids => { const bs = [...new Set(ids)].map(i => D.basis[i]).filter(Boolean); if(!bs.length) return;
+    m.appendChild(el('div', 'botsrc', '근거: ' + bs.map(b => lawName(b) + (b.verified ? '' : ' (검증 전)')).join(' · ')));
+    bs.filter(b => b.ref && LAWS.length).slice(0, 2).forEach(b => act(`📜 ${lawName(b)} 원문 보기`, '', () => go({tab: 'law', ...b.ref, art: b.ref.no}))); };
+  const missing = () => keepQuestion(m, q);
+  if(r.joined) m.appendChild(el('div', 'botsrc', `앞 질문(${r.joined})에 이어서 답합니다.`));
+  if(r.kind === 'short'){
+    const a = r.a; say((a.urgent ? '🚨 ' : '') + a.say); list(a.do || []); (a.boxes || []).forEach(b => m.appendChild(ruleBox(b)));
+    (a.choices || []).forEach(c => act(c.label, '', () => ask(c.label.replace(/^[^가-힣]+/, ''), c.to)));
+    if(a.manual){ const l = manualLink(a.manual), x = el('a', 'btn ' + (a.urgent ? 'red' : ''), '🚑 응급 매뉴얼 — ' + l.label); x.href = l.url; acts.appendChild(x); }
+    if(a.p) start(a.p);
+    source(a.basis || []);
+    (a.follow || []).forEach(id => act('💬 ' + ANSWER[id].q, '', () => ask(ANSWER[id].q, id)));
+  } else if(r.kind === 'topic'){
+    const items = r.t.groups.flatMap(g => g.items); say(r.t.q); if(r.t.lead) m.appendChild(el('div', '', r.t.lead));
+    list(items.slice(0, 4).map(it => (it.tag ? it.tag + ' — ' : '') + it.text));
+    act(items.length > 4 ? `📋 전체 답과 조문 보기 (${items.length}항목)` : '📋 조문과 함께 보기', '', () => go({tab: 'search', q: r.t.q, topic: r.t.id}));
+    r.t.procs.slice(0, 1).forEach(p => start(p.key));
+  } else if(r.kind === 'proc'){
+    const s = flow(r.p, {}).steps || [];
+    say(`‘${PROCS[r.p].title.replace(/ \(.*\)$/, '')}’를 따르세요.`);
+    if(s[0]){ m.appendChild(el('div', '', `첫 단계는 “${s[0].text}”입니다.`)); list(s[0].checks.filter(k => !k.cond).slice(0, 4).map(k => k.text)); }
+    start(r.p); r.others.forEach(k => act(`${PROCS[k].icon || ''} ${PROCS[k].title}`, '', () => startRun(k, {})));
+    if(s[0]) source(stepIds(PROCS[r.p].sections[0].steps[0]).slice(0, 3));
+  } else if(r.kind === 'law'){
+    say(`${r.lq}를 일곱 개 법령에서 찾아 드릴까요?`); act(`📜 법령에서 ${r.lq} 찾기`, 'primary', () => go({tab: 'law', lq: r.lq}));
+  } else {
+    say('등록된 내용이 없어 답할 수 없습니다.');
+    m.appendChild(ruleBox({kind: 'ask', title: '추측해서 답하지 않습니다', items: ['책임자나 관서 매뉴얼로 확인하세요.', '질문을 남겨 두면 나중에 답을 추가할 수 있습니다.']}));
+    act('📝 답하지 못한 질문에 남기기', 'primary', missing);
+    act('🔍 비슷한 절차·조문 찾아보기', '', () => go({tab: 'search', q}));
+    act('📋 전체 업무 보기', '', () => go({tab: 'home'}));
+  }
+  m.appendChild(acts);
+  if(r.kind !== 'none'){ const w = el('button', 'wrong', '원하는 답이 아니에요'); w.type = 'button'; w.onclick = missing; m.appendChild(w); }
+  return m;
+}
+/* 남기기 전에 문구를 보여 주고 이름을 지울 기회를 줌 */
+function keepQuestion(m, q){
+  const old = m.querySelector('.keepq'); if(old){ old.querySelector('input').focus(); return; }
+  const f = el('form', 'keepq'), i = el('input'); i.value = q; i.maxLength = 200; i.setAttribute('aria-label', '남길 질문');
+  f.appendChild(el('b', '', '이렇게 남길까요?')); f.appendChild(el('div', 'small', `이름이나 사건 내용이 있으면 지우세요. ${QUESTIONS.where}에만 저장됩니다.`));
+  f.appendChild(i); f.appendChild(el('button', 'btn primary', '남기기'));
+  f.onsubmit = async e => { e.preventDefault(); const text = i.value.trim(); if(!text) return i.focus();
+    try { await QUESTIONS.add(text); f.replaceWith(el('div', 'small', '📝 남겼습니다. 아래쪽 📚 근거 탭에서 볼 수 있습니다.')); }
+    catch(err){ toast(err.message, true); } };
+  m.appendChild(f); i.focus(); f.scrollIntoView({block: 'nearest'});
+}
+function renderTalk(){
+  head('질문하기', '인터넷 없이 등록된 내용으로만 답합니다');
+  const log = el('div', 'talk'); log.setAttribute('aria-live', 'polite');
+  if(!TALK.length) log.appendChild(askCardIntro());
+  let prev = null;
+  TALK.forEach(x => {
+    const r = x.id && ANSWER[x.id] ? shortAnswer(ANSWER[x.id]) : chatAnswer(x.q, prev);
+    log.appendChild(el('div', 'me', x.q)); log.appendChild(el('div', 'who', '🤖 유치안심ON')); log.appendChild(reply(r, x.q));
+    prev = {id: r.id || '', p: r.p};
+  });
+  if(TALK.length) log.appendChild(btn('🗑 대화 지우기', 'block', () => { TALK = []; keepTalk(); render(); }));
+  view.appendChild(log);
+  bar.hidden = false; const f = askForm(TALK.length ? '이어서 질문하세요' : '질문을 입력하세요'); bar.appendChild(f);
+  if(matchMedia('(hover:hover)').matches) f.querySelector('input').focus({preventScroll: true});   // PC 는 바로 이어서 입력
+}
+function askCardIntro(){
+  const c = el('div', 'bot'); c.appendChild(el('div', 'say', '무엇을 도와드릴까요?'));
+  const a = el('div', 'botacts'); CHAT.examples.forEach(id => a.appendChild(btn('💬 ' + ANSWER[id].q, '', () => ask(ANSWER[id].q, id)))); c.appendChild(a); return c;
+}
+function lastQuestion(){ const all = view.querySelectorAll('.me'), m = $('main'); if(all.length) m.scrollTop += all[all.length - 1].getBoundingClientRect().top - m.getBoundingClientRect().top - 8; }
+
+/* 답하지 못한 질문 — PC 는 프로그램 DB(pc.js 의 CSO_QUESTIONS), 휴대폰은 이 브라우저 */
+const QUESTIONS = window.CSO_QUESTIONS || {
+  where: '이 휴대폰',
+  list(){ try { return JSON.parse(localStorage.getItem('cso.questions')) || []; } catch(e){ return []; } },
+  put(l){ localStorage.setItem('cso.questions', JSON.stringify(l.slice(0, 300))); },
+  async sync(){},
+  async add(text){ const l = this.list(); if(!l.some(x => x.text === text)) this.put([{id: Date.now().toString(36), text, at: localIso(new Date())}, ...l]); },
+  async remove(id){ this.put(this.list().filter(x => x.id !== id)); },
+};
+function questionCard(){
+  const c = el('div', 'card');
+  const draw = () => { c.innerHTML = ''; const l = QUESTIONS.list();
+    c.appendChild(el('h2', '', `📝 답하지 못한 질문 ${l.length}개`));
+    c.appendChild(el('div', 'small', l.length ? `${QUESTIONS.where}에만 저장됩니다. 복사해 전달하면 답을 추가할 수 있습니다.` : '대화창에서 “남기기”를 누른 질문이 여기에 모입니다.'));
+    l.forEach(x => { const r = el('div', 'qrow'); r.appendChild(el('span', '', x.text));
+      const d = el('button', 'btn', '지우기'); d.type = 'button'; d.setAttribute('aria-label', '지우기: ' + x.text);
+      d.onclick = async () => { try { await QUESTIONS.remove(x.id); draw(); } catch(e){ toast(e.message, true); } };
+      r.appendChild(d); c.appendChild(r); });
+    if(l.length) c.appendChild(btn('📋 질문 목록 복사', 'block', async () => { const text = l.map(x => '□ ' + x.text + ' → ').join('\n');
+      try { await navigator.clipboard.writeText(text); toast('📋 복사했습니다'); }
+      catch(e){ const ta = el('textarea'); ta.value = text; ta.rows = 8; c.appendChild(ta); ta.select(); toast('길게 눌러 복사하세요'); } })); };
+  draw(); QUESTIONS.sync().then(draw, e => toast(e.message, true));
+  return c;
 }
 
 /* ── 질문 검색 ── */
@@ -674,6 +832,7 @@ function renderInfo(){
     if((D.custom || []).length) m.appendChild(el('div', 'small', `등록된 관서 매뉴얼 ${D.custom.length}건 — 해당 단계 근거와 검색에 함께 나옵니다.`));
     v.appendChild(m);
   }
+  v.appendChild(questionCard());
   const asks = askItems();
   if(asks.length){
     const c = el('div', 'card'); c.appendChild(el('h2', '', `🟡 관서에서 확인할 것 ${asks.reduce((n, x) => n + x.items.length, 0)}가지`));
