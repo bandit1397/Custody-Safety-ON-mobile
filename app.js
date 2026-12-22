@@ -62,7 +62,7 @@ function flow(p, answers){
       const schedule = st.schedule ? {reason: st.schedule, label: REASONS[st.schedule].label} : null;
       steps.push({group: sec.title || '', text: st.text, how: st.how || '', level: st.level || 'required', docs: st.docs || [],
         basis: basisList(stepIds(st)).concat(customList(`${p}.${si + 1}.${ti + 1}`)), duties: dutyList(st), links, goto, schedule,
-        id: st.id || '', checks: st.checks || [], pick: st.pick || null, logline: st.logline || '', refs: st.refs || [], boxes: st.boxes || []});
+        id: st.id || '', checks: st.checks || [], pick: st.pick || null, logline: st.logline || '', refs: st.refs || [], boxes: st.boxes || [], aid: st.aid || null});
     });
   });
   return {title: proc.title, intro, steps};
@@ -368,7 +368,47 @@ const runKey = run => run.id + JSON.stringify(run.answers);
 function saveRun(run){ LIVE[runKey(run)] = {results: run.results, st: run.st}; }
 function stepTo(run, i){ const nr = clone(run); nr.i = i; saveRun(nr); go({run: nr}); }
 function setResult(run, x){ const nr = clone(run); nr.results = [...nr.results.filter(y => y.n !== x.n), x].sort((p, q) => p.n - q.n); nr.i = x.n + 1; saveRun(nr); go({run: nr}); }
-/* 부서별 임무 (화재) — 조직도에서 칸을 누르면 바로 아래에 그 부서 할 일만 펼침. 빨강 = 가장 먼저, 노랑 = 책임자 확인 */
+/* 자동심장충격기(AED) 그림 사용법 — 오프라인에서도 보이게 그림을 코드로 직접 그림. 내용은 rules/guide.yaml 의 aid */
+const AID_PIC = (() => {
+  const S = '#f2c6a0', N = '#17315c', R = '#c5281c', O = '#e8892b', B = '#9db8d9';
+  const svg = (s, w = 160, h = 100) => `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${s}</svg>`;
+  const ln = (d, c, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const tx = (x, y, t, c = N, z = 12) => `<text x="${x}" y="${y}" fill="${c}" font-size="${z}" font-weight="700" text-anchor="middle">${t}</text>`;
+  const lie = bare => `<rect y="90" width="160" height="3" fill="#cfd8e3"/><rect x="92" y="74" width="62" height="14" rx="7" fill="#6b7f99"/><rect x="33" y="69" width="66" height="20" rx="9" fill="${bare ? S : B}"/><circle cx="22" cy="78" r="11" fill="${S}"/>`;
+  const push = ln('M84 32 L104 62 L92 87 L122 87', N, 11) + ln('M82 34 L66 66', S, 7) + `<circle cx="78" cy="17" r="10" fill="${S}"/>`;
+  const box = (x, y) => `<rect x="${x}" y="${y}" width="58" height="42" rx="7" fill="${O}"/><rect x="${x + 7}" y="${y + 7}" width="26" height="16" rx="3" fill="#fff"/>`;
+  const pads = '<rect x="42" y="66" width="14" height="8" rx="2" fill="#fff" stroke="#c5281c" stroke-width="2"/><rect x="74" y="74" width="14" height="9" rx="2" fill="#fff" stroke="#c5281c" stroke-width="2"/>';
+  const bolt = (x, y) => `<path d="M${x} ${y} l-11 17 h8 l-4 14 l14 -19 h-8 l5 -12z" fill="#ffd21f" stroke="${R}" stroke-width="1.5"/>`;
+  const away = ln('M132 40 L134 66 L126 88 M134 66 L142 88', N, 9) + ln('M130 44 L114 34 M134 44 L148 32', S, 6) + `<circle cx="131" cy="25" r="9" fill="${S}"/>`;
+  const chest = `<path d="M118 62 V40 h64 v22 q50 6 62 26 l22 112 h-30 l-18 -70 v90 H82 v-90 l-18 70 H34 l22 -112 q12 -20 62 -26z" fill="${S}"/><circle cx="150" cy="24" r="27" fill="${S}"/>`
+    + ln('M142 76 Q114 66 82 78 M158 76 Q186 66 218 78', '#c98f63', 3) + '<circle cx="117" cy="140" r="4" fill="#b9764c"/><circle cx="183" cy="140" r="4" fill="#b9764c"/>' + ln('M150 92 V146', '#e0a97f', 2);
+  const pad = (x, y, r, n) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="-17" y="-23" width="34" height="46" rx="7" fill="#fff" stroke="${R}" stroke-width="4"/></g>` + tx(x, y + 8, n, R, 22);
+  return {
+    check: svg(lie() + ln('M96 40 L114 64 L98 87 L128 87', N, 11) + ln('M92 43 L44 68', S, 7) + `<circle cx="88" cy="26" r="10" fill="${S}"/><rect x="2" y="6" width="70" height="24" rx="9" fill="#fff" stroke="${N}" stroke-width="2"/><path d="M58 29 l12 7 l-4 -11z" fill="${N}"/>` + tx(37, 22, '괜찮으세요?')),
+    call: svg(`<rect x="24" y="10" width="42" height="78" rx="8" fill="${N}"/><rect x="29" y="19" width="32" height="54" rx="3" fill="#fff"/>` + tx(45, 53, '119', R, 17) + box(88, 34) + `<path d="M105 34 v-8 h24 v8" fill="none" stroke="${O}" stroke-width="5"/>` + bolt(135, 41) + tx(108, 69, 'AED', '#fff', 13)),
+    push: svg(lie(true) + push + ln('M40 34 V56 M32 49 L40 58 L48 49', R, 5) + tx(40, 24, '약 5cm', R, 13)),
+    power: svg(`<rect x="22" y="12" width="116" height="78" rx="12" fill="${O}"/><rect x="34" y="24" width="50" height="32" rx="4" fill="#fff"/>` + ln('M39 41 h9 l5 -9 l7 17 l5 -8 h12', N, 2.5) + `<circle cx="112" cy="42" r="17" fill="#1f8a4c" stroke="#fff" stroke-width="3"/>` + ln('M112 32 V42 M105 37 A9 9 0 1 0 119 37', '#fff', 3) + tx(80, 78, '전원 ON', '#fff', 14)),
+    pads: `<svg viewBox="50 40 200 150" aria-hidden="true">${chest}${pad(102, 102, 0, '1')}${pad(210, 164, 0, '2')}</svg>`,
+    scan: svg(lie(true) + pads + ln('M8 30 h22 l7 -14 l10 28 l8 -14 h28', R, 3) + away + tx(46, 58, '떨어지세요', R, 12)),
+    shock: svg(lie(true) + pads + away + bolt(68, 26) + tx(38, 20, '모두 확인!', R, 12)),
+    again: svg(lie(true) + push + ln('M52 36 A17 17 0 1 1 45 23 M46 13 L46 24 L35 24', R, 4) + tx(35, 41, '2분', R, 12)),
+    chest: svg(chest + pad(102, 104, 0, '1') + pad(212, 168, 0, '2') + tx(28, 82, '환자의', N, 13) + tx(28, 98, '오른쪽', N, 13) + tx(272, 82, '환자의', N, 13) + tx(272, 98, '왼쪽', N, 13), 300, 222),
+  };
+})();
+function aidBox(a, cur, keep){
+  const w = el('div', 'aid'), b = el('button', 'aidb'), d = el('div', 'aidd'); b.type = 'button'; d.id = 'aidd'; b.setAttribute('aria-controls', 'aidd');
+  b.appendChild(el('span', '', '⚡ ' + a.title)); const s = el('em'); b.appendChild(s);
+  const show = on => { d.hidden = !on; s.textContent = on ? '접기 ▴' : '그림 보기 ▾'; b.setAttribute('aria-expanded', on); };
+  b.onclick = () => { cur.op.aid = !cur.op.aid; keep(); show(!!cur.op.aid); };
+  d.appendChild(el('div', 'aidlead', a.lead));
+  const g = el('div', 'aidg'); a.steps.forEach((x, i) => { const c = el('div', 'aidc' + (x.stop ? ' stop' : '')), p = el('div', 'aidp'); p.innerHTML = AID_PIC[x.pic] || ''; c.appendChild(p);
+    const t = el('b'); t.appendChild(el('i', '', String(i + 1))); t.appendChild(document.createTextNode(x.t)); c.appendChild(t); c.appendChild(el('span', '', x.d)); g.appendChild(c); }); d.appendChild(g);
+  const f = el('div', 'aidpos'); f.appendChild(el('b', '', '패드 붙이는 곳')); const p = el('div', 'aidp'); p.innerHTML = AID_PIC.chest; f.appendChild(p);
+  a.pads.forEach((t, i) => { const r = el('div', 'aidr'); r.appendChild(el('i', '', i < 2 ? String(i + 1) : '!')); r.appendChild(el('span', '', t)); f.appendChild(r); }); d.appendChild(f);
+  a.more.forEach(m => { const x = el('details'), k = el('div', 'ckd'); x.appendChild(el('summary', '', m.title)); m.rows.forEach(t => { const i = t.indexOf(' — '), r = el('div'); r.appendChild(el('b', '', t.slice(0, i))); r.appendChild(el('span', '', t.slice(i + 3))); k.appendChild(r); }); x.appendChild(k); if(m.note) x.appendChild(el('div', 'small', m.note)); d.appendChild(x); });
+  d.appendChild(el('div', 'small', a.src)); show(!!cur.op.aid); w.appendChild(b); w.appendChild(d); return w;
+}
+/* 부서별 임무 (화재·정전) — 조직도에서 칸을 누르면 바로 아래에 그 부서 할 일만 펼침. 빨강 = 가장 먼저, 노랑 = 책임자 확인 */
 function teamPanel(run, box){
   const now = new Date(), st = run.st.teams = {at: now.getDay() % 6 && now.getHours() >= 9 && now.getHours() < 18 ? 'd' : 'n', sel: '', ck: {}, ...run.st.teams};
   const keep = () => { saveRun(run); NAV = {...NAV, run}; history.replaceState(NAV, ''); };
@@ -390,7 +430,7 @@ function teamPanel(run, box){
   const count = () => { Object.keys(all).forEach(id => mark(id, id === ch.side ? care : [id])); mark(ch.side + '-own', [ch.side]); };
   const o = el('div', 'torg'), put = (cls, ...xs) => { const d = el('div', cls); xs.forEach(x => d.appendChild(x)); return d; }, row = ids => put('trow n' + ids.length, ...ids.map(id => put('', node(id))));
   [put('c1', node(ch.top)), put('c1 tv'), put('c1', node(ch.hub)), put('c2 th'), put('c3', node(ch.side)), put('c1 tv')].forEach(x => o.appendChild(x));
-  const org = put('card torgw', o, row(ch.rest)); wrap.appendChild(org);
+  const org = put('card torgw', o, ...(ch.rest.length > 4 ? [row(ch.rest.slice(0, 3)), row(ch.rest.slice(3))] : [row(ch.rest)])); wrap.appendChild(org);   // 칸이 많으면 3개씩 두 줄
   if(inCare) wrap.appendChild(put('card torgw tsub', put('thalf', node(ch.side, true)), put('tv'), row(ch.staff)));
   count();
   if(!st.sel || !all[st.sel]) wrap.appendChild(el('div', 'card thint', '👆 조직도에서 내 부서를 누르면 할 일이 여기에 나옵니다'));
@@ -492,6 +532,7 @@ function renderRun(){
       m.setAttribute('aria-controls', id); m.onclick = () => { cur.op[j] = !cur.op[j]; keep(); show(!!cur.op[j]); }; show(!!cur.op[j]);
       const line = el('div', 'ckl'); line.appendChild(row); line.appendChild(m); w.appendChild(line); w.appendChild(d); ul.appendChild(w);
     });
+    if(s.aid) ul.insertBefore(aidBox(s.aid, cur, keep), ul.children[1] || null);   // 첫 항목(심폐소생술) 바로 아래
     c.appendChild(ul);
     if(s.checks.some(k => k.cond)) c.appendChild(el('div', 'small', '회색 꼬리표는 그 경우에만 하는 일입니다.'));
   }
